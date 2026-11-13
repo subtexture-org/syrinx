@@ -11,7 +11,7 @@ repository = "https://github.com/repolex-ai/syrinx"
 [dependencies]
 anyhow = "1"
 axum = "0.8"
-chrono = { version = "0.4", default-features = false, features = ["std"] }
+chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
 clap = { version = "4", features = ["derive", "env"] }
 reqwest = { version = "0.12", default-features = false, features = ["json"] }
 serde = { version = "1", features = ["derive"] }

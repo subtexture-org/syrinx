@@ -243,9 +243,28 @@ async fn query_many(State(engines): State<Shared>, Path(id): Path<String>, Json(
 // pan:createdDate is when the image reached Pan, not when it was asked for.
 // ---------------------------------------------------------------------------
 
-const PAN_IMAGES: &str = "PREFIX pan: <https://repolex.ai/ontology/pan/> \
-SELECT ?image ?created WHERE { GRAPH ?g { ?image a pan:Image ; pan:createdDate ?created } } \
-ORDER BY DESC(?created) LIMIT ";
+/// "The newest N images" for Pan, in the shape Pan's owner measured as
+/// cheapest (w4r3z-pan, 2026-11-12, on a store of 223,581 images):
+///   - pick images by the start of their id, not by `a pan:Image`, because
+///     the type join is most of the cost;
+///   - compare `pan:createdDate` as text, because it is stored as plain
+///     text and a typed date comparison silently matches nothing;
+///   - bound the dates, because sorting every image before taking N is the
+///     slow part (11 s unbounded, 2 s bounded, on that store).
+/// `since` is a `YYYY-MM-DD` lower bound; `None` sorts everything.
+fn pan_newest_images(since: Option<&str>, limit: u32) -> String {
+    let bound = since.map(|d| format!(" && ?created >= \"{d}\"")).unwrap_or_default();
+    format!(
+        "PREFIX pan: <https://repolex.ai/ontology/pan/> \
+SELECT ?image ?created WHERE {{ ?image pan:createdDate ?created . \
+FILTER(STRSTARTS(STR(?image), \"https://repolex.ai/pan/Image/\"){bound}) }} \
+ORDER BY DESC(?created) LIMIT {limit}"
+    )
+}
+
+/// How far back to look for the newest N images, in days, widening on a
+/// miss. The last step has no bound.
+const LOOK_BACK_DAYS: [Option<i64>; 4] = [Some(1), Some(7), Some(31), None];
 
 const MAX_TURNS_PER_IMAGE: usize = 200;
 
@@ -309,7 +328,21 @@ async fn turns_near_images(
     let dir = Arc::new(dir);
     let caller = Caller::default();
 
-    let pan = ask(&engines, &dir, &caller, &agent, Engine::Pan, &format!("{PAN_IMAGES}{images}")).await;
+    // Ask Pan for the newest images, looking back a day first and widening
+    // only if that does not yield enough. One extra day of margin covers the
+    // bound being a UTC date while Pan's text is local time.
+    let today = Utc::now().date_naive();
+    let mut pan = None;
+    for days in LOOK_BACK_DAYS {
+        let since = days.map(|d| (today - Duration::days(d + 1)).format("%Y-%m-%d").to_string());
+        let a = ask(&engines, &dir, &caller, &agent, Engine::Pan, &pan_newest_images(since.as_deref(), images)).await;
+        let enough = a.status != "ok" || bindings(&a.result).len() >= images as usize;
+        pan = Some(a);
+        if enough {
+            break;
+        }
+    }
+    let pan = pan.expect("LOOK_BACK_DAYS is not empty");
     let pan_store = pan.store.clone();
     let image_rows = bindings(&pan.result);
 
@@ -459,6 +492,14 @@ pub async fn serve(bind: &str, port: u16, engines: Engines) -> anyhow::Result<()
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pan_dates_are_compared_as_text() {
+        let q = pan_newest_images(Some("2026-11-05"), 20);
+        assert!(q.contains("?created >= \"2026-11-05\")"), "{q}");
+        assert!(!q.contains("xsd:dateTime"), "{q}");
+        assert!(!pan_newest_images(None, 20).contains(">="));
+    }
 
     #[test]
     fn the_window_is_sent_to_ravel_in_utc() {
