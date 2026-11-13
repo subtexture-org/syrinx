@@ -6,6 +6,7 @@ use std::time::Duration;
 mod access;
 mod directory;
 mod engines;
+mod federate;
 mod serve;
 
 #[derive(Parser)]

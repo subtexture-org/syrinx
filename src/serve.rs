@@ -5,6 +5,7 @@
 //!   GET  /agents/{id}                      one agent
 //!   POST /agents/{id}/{engine}/sparql      one SPARQL question to one of that agent's stores
 //!   POST /agents/{id}/query                one SPARQL question per engine, answered together
+//!   POST /agents/{id}/sparql               one SPARQL question with SERVICE blocks, joined here
 //!   GET  /agents/{id}/turns-near-images    a question that needs two engines: Pan's images,
 //!                                          and ravel's turns within N minutes of each
 //!
@@ -21,6 +22,7 @@
 use crate::access::{self, Caller};
 use crate::directory::{Agent, Directory, ResolveError};
 use crate::engines::{Engine, EngineError, Engines};
+use crate::federate;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -42,18 +44,18 @@ fn err(status: StatusCode, msg: impl Into<String>) -> Response {
 
 /// One engine's answer about one agent.
 #[derive(Clone, Serialize)]
-struct Answer {
-    agent: String,
-    engine: Engine,
+pub(crate) struct Answer {
+    pub(crate) agent: String,
+    pub(crate) engine: Engine,
     /// The store id as that engine spells it; null when the engine has none for this agent.
     store: Option<String>,
     /// ok | no_store | engine_down | bad_query | error | denied
-    status: &'static str,
+    pub(crate) status: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
-    error: Option<String>,
+    pub(crate) error: Option<String>,
     /// W3C SPARQL results JSON, as the engine returned it.
     #[serde(skip_serializing_if = "Option::is_none")]
-    result: Option<Value>,
+    pub(crate) result: Option<Value>,
 }
 
 impl Answer {
@@ -69,13 +71,13 @@ impl Answer {
     }
 
     /// The label and status without the rows.
-    fn summary(&self) -> Value {
+    pub(crate) fn summary(&self) -> Value {
         json!({ "agent": self.agent, "engine": self.engine, "store": self.store, "status": self.status, "error": self.error })
     }
 }
 
 /// The only way Syrinx reads an agent's store.
-async fn ask(engines: &Engines, dir: &Directory, caller: &Caller, agent: &Agent, engine: Engine, query: &str) -> Answer {
+pub(crate) async fn ask(engines: &Engines, dir: &Directory, caller: &Caller, agent: &Agent, engine: Engine, query: &str) -> Answer {
     let mut a = Answer {
         agent: agent.id.clone(),
         engine,
@@ -197,6 +199,43 @@ async fn sparql_one(
     };
     let answer = ask(&engines, &dir, &Caller::default(), &agent, engine, &query).await;
     (answer.http_status(), Json(answer)).into_response()
+}
+
+/// One SPARQL question with SERVICE blocks. See federate.rs.
+async fn sparql_federated(State(engines): State<Shared>, Path(id): Path<String>, headers: HeaderMap, body: String) -> Response {
+    let query = match query_text(&headers, &body) {
+        Ok(q) => q,
+        Err(r) => return r,
+    };
+    let (dir, agent) = match find(&engines, &id).await {
+        Ok(x) => x,
+        Err(r) => return r,
+    };
+    let rt = tokio::runtime::Handle::current();
+    let (e2, a2) = (Arc::clone(&engines), agent.clone());
+    let ran = tokio::task::spawn_blocking(move || federate::run(e2, Arc::new(dir), a2, Caller::default(), rt, &query)).await;
+    match ran {
+        Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, format!("the query stopped unexpectedly: {e}")),
+        Ok(federate::Outcome::BadQuery(why)) => err(StatusCode::BAD_REQUEST, format!("not a SPARQL query: {why}")),
+        Ok(federate::Outcome::Ran { result, error, sources }) => {
+            let note = (sources.is_empty() && error.is_none()).then_some(
+                "this query has no SERVICE block, so it read nothing. Syrinx holds no data: put each part inside SERVICE <syrinx:git-lex>, SERVICE <syrinx:pan> or SERVICE <syrinx:ravel>",
+            );
+            let status = if error.is_some() { StatusCode::BAD_GATEWAY } else { StatusCode::OK };
+            (
+                status,
+                Json(json!({
+                    "agent": agent,
+                    "status": if error.is_some() { "error" } else { "ok" },
+                    "error": error,
+                    "note": note,
+                    "sources": sources,
+                    "result": result,
+                })),
+            )
+                .into_response()
+        }
+    }
 }
 
 async fn query_many(State(engines): State<Shared>, Path(id): Path<String>, Json(body): Json<Value>) -> Response {
@@ -454,7 +493,7 @@ async fn needs_agent() -> Response {
 }
 
 async fn not_found() -> Response {
-    err(StatusCode::NOT_FOUND, "no such route. GET /health, GET /agents, GET /agents/{id}, POST /agents/{id}/{engine}/sparql, POST /agents/{id}/query, GET /agents/{id}/turns-near-images")
+    err(StatusCode::NOT_FOUND, "no such route. GET /health, GET /agents, GET /agents/{id}, POST /agents/{id}/{engine}/sparql, POST /agents/{id}/query, POST /agents/{id}/sparql, GET /agents/{id}/turns-near-images")
 }
 
 pub fn router(engines: Engines) -> Router {
@@ -463,6 +502,7 @@ pub fn router(engines: Engines) -> Router {
         .route("/agents", get(agents))
         .route("/agents/{id}", get(agent))
         .route("/agents/{id}/query", post(query_many))
+        .route("/agents/{id}/sparql", post(sparql_federated))
         .route("/agents/{id}/turns-near-images", get(turns_near_images))
         .route("/agents/{id}/{engine}/sparql", post(sparql_one))
         .route("/query", post(needs_agent).get(needs_agent))

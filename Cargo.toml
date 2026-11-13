@@ -13,9 +13,19 @@ anyhow = "1"
 axum = "0.8"
 chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
 clap = { version = "4", features = ["derive", "env"] }
+oxiri = "0.2"
+oxrdf = { version = "0.3", features = ["rdf-12"] }
 reqwest = { version = "0.12", default-features = false, features = ["json"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# The SPARQL parser, evaluator and results reader that oxigraph is built from.
+# Used to evaluate SERVICE queries over an empty dataset. This is a SPARQL
+# library, not an engine: the rule above still holds.
+sparesults = { version = "0.3", features = ["sparql-12"] }
+# sep-0002 is date and duration arithmetic (dateTime - duration). oxigraph
+# turns it on in the engines, so a query behaves the same here as there.
+spareval = { version = "0.2", features = ["sparql-12", "sep-0002"] }
+spargebra = { version = "0.4", features = ["sparql-12", "sep-0002"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal", "net", "sync"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
