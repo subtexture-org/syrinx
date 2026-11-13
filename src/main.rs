@@ -1,51 +1,91 @@
-//! syrinx — one endpoint over many souls (a router, NOT a federator).
+//! syrinx — one address for the subtexture stack. Read-only; keeps no data.
 
-use clap::{Parser, Subcommand};
+use clap::{Args, Parser, Subcommand};
+use std::time::Duration;
 
-mod registry;
+mod access;
+mod directory;
+mod engines;
 mod serve;
 
 #[derive(Parser)]
-#[command(name = "syrinx", about = "One endpoint over many souls: routes by storage_id to that soul's git-lex store")]
+#[command(name = "syrinx", version, about = "One address for the subtexture stack: asks gitlexd, pand and raveld about one agent. Read-only.")]
 struct Cli {
     #[command(subcommand)]
     command: Commands,
 }
 
+#[derive(Args, Clone)]
+struct Daemons {
+    /// Where gitlexd listens
+    #[arg(long, env = "SYRINX_GITLEXD", default_value = "http://127.0.0.1:7880")]
+    gitlexd: String,
+    /// Where pand listens
+    #[arg(long, env = "SYRINX_PAND", default_value = "http://127.0.0.1:7401")]
+    pand: String,
+    /// Where raveld listens
+    #[arg(long, env = "SYRINX_RAVELD", default_value = "http://127.0.0.1:7881")]
+    raveld: String,
+    /// Seconds to wait for one daemon to answer one question
+    #[arg(long, default_value = "30")]
+    timeout: u64,
+}
+
+impl Daemons {
+    fn engines(&self) -> anyhow::Result<engines::Engines> {
+        engines::Engines::new(&self.gitlexd, &self.pand, &self.raveld, Duration::from_secs(self.timeout))
+    }
+}
+
 #[derive(Subcommand)]
 enum Commands {
-    /// Serve the router (foreground; ctrl-c to stop)
+    /// Serve (foreground; ctrl-c to stop)
     Serve {
         /// Port to listen on
-        #[arg(long, default_value = "7900")]
+        #[arg(long, env = "SYRINX_PORT", default_value = "7405")]
         port: u16,
-        /// Bind address
+        /// Address to listen on
         #[arg(long, default_value = "127.0.0.1")]
         bind: String,
+        #[command(flatten)]
+        daemons: Daemons,
     },
-    /// List the routable souls from the machine registry and exit
-    Souls,
+    /// Ask the daemons which agents they hold, print the list, and exit
+    Agents {
+        #[command(flatten)]
+        daemons: Daemons,
+    },
 }
 
 fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt()
         .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| "syrinx=info,tower_http=warn".into()),
+            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "syrinx=info".into()),
         )
         .init();
 
-    let cli = Cli::parse();
-    match cli.command {
-        Commands::Serve { port, bind } => {
-            let rt = tokio::runtime::Runtime::new()?;
-            rt.block_on(serve::serve(&bind, port))
-        }
-        Commands::Souls => {
-            for (_, soul) in registry::scan() {
-                println!("{}  {}", soul.storage_id, soul.root.display());
+    let rt = tokio::runtime::Runtime::new()?;
+    match Cli::parse().command {
+        Commands::Serve { port, bind, daemons } => rt.block_on(serve::serve(&bind, port, daemons.engines()?)),
+        Commands::Agents { daemons } => rt.block_on(async {
+            let dir = directory::Directory::load(&daemons.engines()?).await;
+            for state in dir.engines.values() {
+                if !state.up {
+                    eprintln!("{} at {}: {}", state.daemon, state.address, state.error.as_deref().unwrap_or("down"));
+                }
+            }
+            for a in dir.listed() {
+                let has = |e| if a.stores.contains_key(&e) { "yes" } else { "-" };
+                println!(
+                    "{}  {:<12}  git-lex:{:<3}  pan:{:<3}  ravel:{:<3}",
+                    a.id,
+                    a.name.as_deref().unwrap_or("?"),
+                    has(engines::Engine::GitLex),
+                    has(engines::Engine::Pan),
+                    has(engines::Engine::Ravel),
+                );
             }
             Ok(())
-        }
+        }),
     }
 }

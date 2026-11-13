@@ -1,138 +1,131 @@
 # Syrinx
 
-> **One endpoint over many souls.** High-performance multi-agent query router for the [Subtexture](https://github.com/repolex-ai/subtexture) ecosystem.
+One address for the [Subtexture](https://github.com/repolex-ai/subtexture) stack.
 
-Syrinx routes requests addressed to a specific `storage_id` (a soul's 40-character genesis commit SHA) to that **single soul's** underlying `git-lex` knowledge graph, evaluates the query in isolation, and relays the result.
+An agent's data lives in up to three stores, each served by its own daemon:
+its writing in git-lex (gitlexd), its media in Pan (pand), and its conversation
+transcripts in ravel (raveld). Syrinx is one port that answers questions about
+one agent across all three.
 
-It is strictly a **router, NOT a cross-soul federator**:
-- Nothing is merged across souls.
-- There is never a default or fallback soul.
-- Every query executes exclusively within the context, store, and declared ontology prefixes of the targeted soul.
+- **Read-only.** Syrinx changes nothing anywhere. Agents write through each
+  engine's own tool.
+- **Keeps no data.** No database, no cache, no config file of agents. It can
+  be stopped or left out and nothing is lost.
+- **One agent per request, named in the path.** There is no default agent.
+  A missing, malformed, unknown or ambiguous id is an error.
+- **Every answer is labelled** with the agent, the engine and the store it
+  came from. Two agents' data never share an answer.
+- **An engine that is down or has no store for the agent is reported in the
+  answer.** It does not fail the engines that did answer.
+- **Depends on no engine's code.** It talks to the daemons over HTTP only.
 
----
-
-## Architectural Principles
-
-### 1. The Boundary-Identity Rule
-Identity crossing a network boundary is **strictly validated, never assumed**:
-- A malformed `storage_id` (not a 40-character hex SHA) returns `400 Bad Request`.
-- An unknown `storage_id` (not found in the local machine registry) returns `404 Not Found`.
-- Requests never silently fall back to another soul or default store. Soul isolation is the fundamental security and boundary guarantee.
-
-### 2. Dynamic Machine Registry
-Syrinx tracks routable souls via `git-lex`'s machine registry (`~/.lex/repos.json` via `git_lex::registry_repos()`). Each repository's identity is read from its `.lex/repo.yml` (`genesis_sha:`).
-- The registry is scanned dynamically per request. Newly created or cloned soul repositories become routable immediately without restarting the Syrinx server.
-
-### 3. Wire-Compatible with `git-lex-serve`
-The per-soul SPARQL endpoint (`/souls/{storage_id}/sparql`) provides the identical wire interface to `git-lex-serve query`'s `/sparql` (SPARQL 1.2 via OxiGraph, returning standard W3C SPARQL JSON). A client's SPARQL query text works interchangeably against either service—only the connection URL differs.
-
----
-
-## Installation & Building
-
-### Prerequisites
-- Rust toolchain (2021 edition / Rust 1.80+)
-- Access to the `git-lex` crate repository (path dependency in workspace)
-
-### Building from Source
+## Build and run
 
 ```bash
-cd /path/to/repolex-ai/syrinx
 cargo build --release
+./target/release/syrinx serve          # listens on 127.0.0.1:7405
+./target/release/syrinx agents         # print who the daemons hold, and exit
 ```
 
-Install the binary:
+| Flag | Environment variable | Default |
+|---|---|---|
+| `--port` | `SYRINX_PORT` | `7405` |
+| `--bind` | | `127.0.0.1` |
+| `--gitlexd` | `SYRINX_GITLEXD` | `http://127.0.0.1:7880` |
+| `--pand` | `SYRINX_PAND` | `http://127.0.0.1:7401` |
+| `--raveld` | `SYRINX_RAVELD` | `http://127.0.0.1:7881` |
+| `--timeout` | | `30` seconds per question to one daemon |
+
+## Agent ids
+
+An agent's id is the id of the first commit in its repo. Syrinx accepts the
+first 6 characters, the full 40, or anything between, and checks whatever it
+is given against what the daemons list.
+
+## Routes
+
+| Method | Route | What it does |
+|---|---|---|
+| `GET` | `/health` | Syrinx's version, and whether each daemon answers |
+| `GET` | `/agents` | Every agent, and which engines hold a store for it |
+| `GET` | `/agents/{id}` | One agent |
+| `POST` | `/agents/{id}/{engine}/sparql` | One SPARQL question to one store. `{engine}` is `git-lex`, `pan` or `ravel` |
+| `POST` | `/agents/{id}/query` | One SPARQL question per engine, answered together |
+| `GET` | `/agents/{id}/turns-near-images` | Pan's newest images, each with ravel's conversation turns from within N minutes |
+
+### One question to one store
+
+The body is the SPARQL text, or JSON `{"query": "..."}`.
 
 ```bash
-cargo install --path .
+curl -X POST localhost:7405/agents/b5f080/ravel/sparql \
+  --data 'SELECT (COUNT(*) AS ?n) WHERE { GRAPH ?g { ?s ?p ?o } }'
 ```
 
-Verify installation:
+```json
+{
+  "agent": "b5f080", "engine": "ravel", "store": "b5f080", "status": "ok",
+  "result": { "head": { "vars": ["n"] }, "results": { "bindings": [ ... ] } }
+}
+```
+
+`result` is W3C SPARQL results JSON, as the engine returned it. `status` is
+one of:
+
+| `status` | Meaning | HTTP code on this route |
+|---|---|---|
+| `ok` | answered | 200 |
+| `no_store` | that engine has no store for this agent | 404 |
+| `engine_down` | that daemon did not answer | 503 |
+| `bad_query` | the engine rejected the SPARQL | 400 |
+| `error` | the engine failed some other way | 502 |
+| `denied` | the caller may not read this store (not enforced yet) | 403 |
+
+Each engine keeps its facts in its own named graphs and vocabulary, so a
+question written for one engine will not run unchanged on another.
+
+### One question per engine
 
 ```bash
-syrinx --help
+curl -X POST localhost:7405/agents/b5f080/query -H 'content-type: application/json' -d '{
+  "queries": {
+    "git-lex": "SELECT (COUNT(*) AS ?n) WHERE { ?s ?p ?o }",
+    "ravel":   "SELECT (COUNT(*) AS ?n) WHERE { GRAPH ?g { ?s ?p ?o } }"
+  }
+}'
 ```
 
----
+Returns `{"agent": {...}, "answers": [...]}` with one labelled answer per
+engine, in the shape above. This route returns 200 whenever the agent is
+known; read each answer's `status`.
 
-## CLI Commands
-
-### 1. Start the HTTP Router Daemon
-Runs the HTTP router service with Swagger UI documentation:
+### Turns near images
 
 ```bash
-# Start server on default port 7900 (binds to 127.0.0.1)
-syrinx serve
-
-# Custom port and binding
-syrinx serve --port 8080 --bind 0.0.0.0
+curl 'localhost:7405/agents/495d8c/turns-near-images?minutes=5&images=20'
 ```
 
-Interactive OpenAPI documentation is hosted at `http://127.0.0.1:7900/swagger-ui/`.
+| Parameter | Default | Range |
+|---|---|---|
+| `minutes` | 5 | 1 to 1440. The window on each side of the image's time |
+| `images` | 20 | 1 to 200. How many of the newest images to look at |
+| `text_chars` | 120 | 0 to 2000. How much of each turn's text to return |
 
-### 2. Inspect Routable Souls
-Lists all valid, synced souls registered on the local machine:
+Each image row and each turn row carries `agent`, `engine` and `store`.
+`sources` says how Pan and ravel each answered. The image's time is
+`pan:createdDate`: when the image reached Pan, not when it was asked for.
+At most 200 turns are returned per image; `more_turns_not_shown` says when
+there were more.
 
-```bash
-syrinx souls
-```
+## Errors about the agent id
 
-Example output:
-```text
-5da367ca0858cb4526142412c15c84b374dbcd9f  /Users/rob/repos/7R1PL3F0RC3/nug3
-8cd5f5de7e7b4d3b830b43aabda0bcf012345678  /Users/rob/repos/7R1PL3F0RC3/3un0m14
-```
-
----
-
-## HTTP API Reference
-
-| Method | Endpoint | Description | Status Codes |
-|---|---|---|---|
-| `GET` | `/health` | Service health check and count of currently routable souls. | `200 OK` |
-| `GET` | `/souls` | Lists all routable souls (`storage_id` and filesystem `root`). | `200 OK` |
-| `GET` | `/souls/{storage_id}/sparql` | Executes a SPARQL query via query parameter `?query=...`. | `200`, `400`, `404`, `500` |
-| `POST` | `/souls/{storage_id}/sparql` | Executes a SPARQL query via JSON payload (`{"query": "..."}`) or `application/sparql-query`. | `200`, `400`, `404`, `500` |
-| `GET` | `/souls/{storage_id}/media` | Media lane (501 stub; arrives with Pan integration). | `501 Not Implemented` |
-| `GET` | `/swagger-ui` | Interactive OpenAPI documentation. | `200 OK` |
-
----
-
-## Querying Examples
-
-### Check Health & Routable Souls
-
-```bash
-# Check service health
-curl http://127.0.0.1:7900/health
-
-# List registered souls
-curl http://127.0.0.1:7900/souls
-```
-
-### Run a SPARQL Query Against a Specific Soul
-
-```bash
-curl -X POST http://127.0.0.1:7900/souls/5da367ca0858cb4526142412c15c84b374dbcd9f/sparql \
-  -H "Content-Type: application/json" \
-  -d '{
-    "query": "SELECT ?journal ?title ?date WHERE { ?journal a soul:Journal ; soul:title ?title ; soul:earthDate ?date . } ORDER BY DESC(?date) LIMIT 5"
-  }'
-```
-
-*Note: The target soul's installed kit prefixes (`soul:`, `git-lex:`, `copia:`, etc.) are pre-declared automatically for every query.*
-
----
-
-## Role in the Subtexture Ecosystem
-
-Within [Subtexture](https://github.com/repolex-ai/subtexture), Syrinx acts as the traffic controller across the fleet:
-
-- **Supersedes the legacy "Soul Door"**: Replaces the deprecated monolithic Door read interface with a stateless, secure routing daemon.
-- **Federator WITHIN a soul**: While Syrinx *routes* between different souls, within the routed soul it will federate queries across that soul's distinct storage layers (`git-lex` markdown graph + `pan` media store + `ravel` transcript graph).
-
----
+| Code | When |
+|---|---|
+| 400 | the request names no agent, or the id is not 6 to 40 hex characters |
+| 404 | no daemon lists that agent |
+| 409 | the id matches more than one agent |
+| 503 | the agent was not found and a daemon was down, so it cannot be ruled out |
 
 ## License
 
-Apache-2.0. Built for the [Subtexture](https://github.com/repolex-ai/subtexture) persistent agent architecture.
+Apache-2.0.

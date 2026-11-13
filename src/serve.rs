@@ -1,238 +1,456 @@
-//! Syrinx HTTP surface — one endpoint, N souls, you name the soul.
+//! Syrinx's HTTP surface. Every route is a read.
 //!
-//! "Speaks the same as git-lex": per-soul SPARQL is the IDENTICAL surface as
-//! `git-lex-serve query`'s `/sparql`, just addressed by storage_id —
-//! `/souls/{storage_id}/sparql`. A caller's query text works unchanged
-//! against either server; the connection string is the only difference.
+//!   GET  /health                           Syrinx, and whether each daemon answers
+//!   GET  /agents                           every agent, and which engines hold a store for it
+//!   GET  /agents/{id}                      one agent
+//!   POST /agents/{id}/{engine}/sparql      one SPARQL question to one of that agent's stores
+//!   POST /agents/{id}/query                one SPARQL question per engine, answered together
+//!   GET  /agents/{id}/turns-near-images    a question that needs two engines: Pan's images,
+//!                                          and ravel's turns within N minutes of each
 //!
-//! Boundary-identity rule (non-negotiable, the old Door's graveyard):
-//! identity crossing this network boundary is VALIDATED, never trusted, and
-//! there is NO home/default soul — a malformed storage_id is 400, an unknown
-//! one is 404, and no request ever routes anywhere it didn't explicitly name.
+//! Rules this file holds to:
+//!   - A request names its agent in the path. No route works without one,
+//!     and there is no default agent.
+//!   - Every answer says which agent, which engine and which store it came
+//!     from. Two agents' data never share an answer.
+//!   - An engine that is down, or has no store for the agent, is reported in
+//!     the answer. It does not fail the engines that did answer.
+//!   - Every read of a store goes through `ask`, and `ask` calls
+//!     `access::allow` first.
 
-use axum::extract::{Path as AxPath, Query as AxQuery};
-use axum::http::{header, HeaderMap, StatusCode};
+use crate::access::{self, Caller};
+use crate::directory::{Agent, Directory, ResolveError};
+use crate::engines::{Engine, EngineError, Engines};
+use axum::extract::{Path, Query, State};
+use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::routing::get;
+use axum::routing::{get, post};
 use axum::{Json, Router};
-use git_lex::{open_store_read_only_at, w3c_query_at, W3cQueryError, W3cQueryOutcome};
-use std::collections::HashMap;
-use utoipa::{OpenApi, ToSchema};
-use utoipa_swagger_ui::SwaggerUi;
+use chrono::{DateTime, Duration, SecondsFormat, Utc};
+use serde::Serialize;
+use serde_json::{json, Map, Value};
+use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
+use tokio::sync::Semaphore;
+use tokio::task::JoinSet;
 
-use crate::registry::{self, ResolveError, Soul};
+type Shared = Arc<Engines>;
 
-#[derive(serde::Serialize, ToSchema)]
-pub struct HealthResponse {
-    pub ok: bool,
-    /// Number of routable souls in the machine registry right now.
-    pub souls: usize,
-    pub version: String,
+fn err(status: StatusCode, msg: impl Into<String>) -> Response {
+    (status, Json(json!({ "error": msg.into() }))).into_response()
 }
 
-#[derive(serde::Serialize, ToSchema)]
-pub struct SoulEntry {
-    pub storage_id: String,
-    pub root: String,
+/// One engine's answer about one agent.
+#[derive(Serialize)]
+struct Answer {
+    agent: String,
+    engine: Engine,
+    /// The store id as that engine spells it; null when the engine has none for this agent.
+    store: Option<String>,
+    /// ok | no_store | engine_down | bad_query | error | denied
+    status: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    error: Option<String>,
+    /// W3C SPARQL results JSON, as the engine returned it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    result: Option<Value>,
 }
 
-#[derive(serde::Deserialize, ToSchema)]
-pub struct QueryBody {
-    /// SPARQL text (SPARQL 1.2 via oxigraph rdf-12). The routed soul's own
-    /// prefixes (standard + its installed kit) are pre-declared.
-    pub query: String,
-}
+impl Answer {
+    fn http_status(&self) -> StatusCode {
+        match self.status {
+            "ok" => StatusCode::OK,
+            "no_store" => StatusCode::NOT_FOUND,
+            "engine_down" => StatusCode::SERVICE_UNAVAILABLE,
+            "bad_query" => StatusCode::BAD_REQUEST,
+            "denied" => StatusCode::FORBIDDEN,
+            _ => StatusCode::BAD_GATEWAY,
+        }
+    }
 
-#[derive(serde::Serialize, ToSchema)]
-pub struct ErrorBody {
-    pub error: String,
-}
-
-fn err(status: StatusCode, msg: String) -> Response {
-    (status, Json(ErrorBody { error: msg })).into_response()
-}
-
-fn resolve_or_respond(storage_id: &str) -> Result<Soul, Response> {
-    match registry::resolve(storage_id) {
-        Ok(s) => Ok(s),
-        Err(ResolveError::Malformed) => Err(err(
-            StatusCode::BAD_REQUEST,
-            format!("malformed storage_id {storage_id:?}: expected the soul's 40-hex genesis SHA"),
-        )),
-        Err(ResolveError::Unknown) => Err(err(
-            StatusCode::NOT_FOUND,
-            format!("unknown storage_id {storage_id}: not a soul in this machine's registry (~/.lex/repos)"),
-        )),
+    /// The label and status without the rows.
+    fn summary(&self) -> Value {
+        json!({ "agent": self.agent, "engine": self.engine, "store": self.store, "status": self.status, "error": self.error })
     }
 }
 
-/// Route a query to ONE soul: open ITS store read-only, run with ITS
-/// prefixes, relay the result. Runs "there" — nothing is merged, nothing
-/// falls back.
-fn run(storage_id: &str, query: &str) -> Response {
-    let soul = match resolve_or_respond(storage_id) {
-        Ok(s) => s,
-        Err(resp) => return resp,
+/// The only way Syrinx reads an agent's store.
+async fn ask(engines: &Engines, dir: &Directory, caller: &Caller, agent: &Agent, engine: Engine, query: &str) -> Answer {
+    let mut a = Answer {
+        agent: agent.id.clone(),
+        engine,
+        store: agent.stores.get(&engine).cloned(),
+        status: "ok",
+        error: None,
+        result: None,
     };
-    let Some(store) = open_store_read_only_at(&soul.root) else {
+    if let Err(why) = access::allow(caller, agent, engine) {
+        a.status = "denied";
+        a.error = Some(why);
+        return a;
+    }
+    let Some(store) = a.store.clone() else {
+        match dir.engines.get(&engine) {
+            Some(s) if !s.up => {
+                a.status = "engine_down";
+                a.error = s.error.clone();
+            }
+            _ => {
+                a.status = "no_store";
+                a.error = Some(format!("{} has no store for agent {}", engine.daemon(), agent.id));
+            }
+        }
+        return a;
+    };
+    match engines.sparql(engine, &store, query).await {
+        Ok(v) => a.result = Some(v),
+        Err(EngineError::Down(m)) => (a.status, a.error) = ("engine_down", Some(m)),
+        Err(EngineError::NoStore(m)) => (a.status, a.error) = ("no_store", Some(m)),
+        Err(EngineError::BadQuery(m)) => (a.status, a.error) = ("bad_query", Some(m)),
+        Err(EngineError::Failed(m)) => (a.status, a.error) = ("error", Some(m)),
+    }
+    a
+}
+
+/// Load the directory and find the agent the path names, or refuse.
+async fn find(engines: &Engines, id: &str) -> Result<(Directory, Agent), Response> {
+    let dir = Directory::load(engines).await;
+    let agent = match dir.resolve(id) {
+        Ok(a) => a.clone(),
+        Err(ResolveError::Malformed) => {
+            return Err(err(
+                StatusCode::BAD_REQUEST,
+                format!("malformed agent id {id:?}: expected 6 to 40 hex characters, the start of the agent's first-commit id"),
+            ))
+        }
+        Err(ResolveError::Unknown) => {
+            return Err(err(StatusCode::NOT_FOUND, format!("unknown agent {id}: no daemon lists it. GET /agents shows the ones that are known")))
+        }
+        Err(ResolveError::CannotTell(down)) => {
+            return Err(err(
+                StatusCode::SERVICE_UNAVAILABLE,
+                format!("agent {id} is not listed by the daemons that answered, and {} did not answer, so it cannot be ruled out", down.join(" and ")),
+            ))
+        }
+        Err(ResolveError::Ambiguous) => {
+            return Err(err(StatusCode::CONFLICT, format!("agent id {id} matches more than one agent; nothing was read")))
+        }
+    };
+    Ok((dir, agent))
+}
+
+async fn health(State(engines): State<Shared>) -> Json<Value> {
+    let dir = Directory::load(&engines).await;
+    Json(json!({
+        "ok": true,
+        "version": env!("CARGO_PKG_VERSION"),
+        "agents": dir.listed().len(),
+        "engines": dir.engines,
+    }))
+}
+
+async fn agents(State(engines): State<Shared>) -> Json<Value> {
+    let dir = Directory::load(&engines).await;
+    Json(json!({ "agents": dir.listed(), "engines": dir.engines }))
+}
+
+async fn agent(State(engines): State<Shared>, Path(id): Path<String>) -> Response {
+    match find(&engines, &id).await {
+        Ok((dir, agent)) => Json(json!({ "agent": agent, "engines": dir.engines })).into_response(),
+        Err(r) => r,
+    }
+}
+
+/// The SPARQL text from a request body: raw, or JSON `{"query": "..."}`.
+fn query_text(headers: &HeaderMap, body: &str) -> Result<String, Response> {
+    let ct = headers.get("content-type").and_then(|v| v.to_str().ok()).unwrap_or("").to_ascii_lowercase();
+    let q = if ct.starts_with("application/json") {
+        serde_json::from_str::<Value>(body)
+            .ok()
+            .and_then(|v| v.get("query").and_then(Value::as_str).map(str::to_string))
+            .ok_or_else(|| err(StatusCode::BAD_REQUEST, "a JSON body needs a \"query\" field holding the SPARQL text"))?
+    } else {
+        body.to_string()
+    };
+    if q.trim().is_empty() {
+        return Err(err(StatusCode::BAD_REQUEST, "the request has no SPARQL text"));
+    }
+    Ok(q)
+}
+
+async fn sparql_one(
+    State(engines): State<Shared>,
+    Path((id, engine)): Path<(String, String)>,
+    headers: HeaderMap,
+    body: String,
+) -> Response {
+    let Some(engine) = Engine::parse(&engine) else {
+        return err(StatusCode::NOT_FOUND, format!("unknown engine {engine:?}: the engines are git-lex, pan and ravel"));
+    };
+    let query = match query_text(&headers, &body) {
+        Ok(q) => q,
+        Err(r) => return r,
+    };
+    let (dir, agent) = match find(&engines, &id).await {
+        Ok(x) => x,
+        Err(r) => return r,
+    };
+    let answer = ask(&engines, &dir, &Caller::default(), &agent, engine, &query).await;
+    (answer.http_status(), Json(answer)).into_response()
+}
+
+async fn query_many(State(engines): State<Shared>, Path(id): Path<String>, Json(body): Json<Value>) -> Response {
+    let Some(queries) = body.get("queries").and_then(Value::as_object).filter(|m| !m.is_empty()) else {
         return err(
-            StatusCode::SERVICE_UNAVAILABLE,
-            format!(
-                "soul {} has no synced store — run `git lex sync` in {}",
-                soul.storage_id,
-                soul.root.display()
-            ),
+            StatusCode::BAD_REQUEST,
+            "the body needs \"queries\": an object with one SPARQL text per engine, for example {\"queries\": {\"ravel\": \"SELECT ...\", \"pan\": \"SELECT ...\"}}",
         );
     };
-    match w3c_query_at(Some(&soul.root), &store, query) {
-        Ok(W3cQueryOutcome::Solutions(v)) | Ok(W3cQueryOutcome::Boolean(v)) => (
-            [(header::CONTENT_TYPE, "application/sparql-results+json")],
-            v.to_string(),
-        )
-            .into_response(),
-        Ok(W3cQueryOutcome::Graph(nt)) => {
-            ([(header::CONTENT_TYPE, "application/n-triples")], nt).into_response()
-        }
-        Err(W3cQueryError::Parse(e)) => err(StatusCode::BAD_REQUEST, format!("SPARQL parse error: {e}")),
-        Err(W3cQueryError::Eval(e)) => {
-            err(StatusCode::INTERNAL_SERVER_ERROR, format!("SPARQL evaluation error: {e}"))
+    let mut wanted: BTreeMap<Engine, String> = BTreeMap::new();
+    for (name, q) in queries {
+        match (Engine::parse(name), q.as_str()) {
+            (Some(e), Some(q)) if !q.trim().is_empty() => {
+                wanted.insert(e, q.to_string());
+            }
+            (None, _) => return err(StatusCode::BAD_REQUEST, format!("unknown engine {name:?}: the engines are git-lex, pan and ravel")),
+            _ => return err(StatusCode::BAD_REQUEST, format!("the query for {name} must be SPARQL text")),
         }
     }
+    let (dir, agent) = match find(&engines, &id).await {
+        Ok(x) => x,
+        Err(r) => return r,
+    };
+    let caller = Caller::default();
+    let mut answers = Vec::new();
+    // Three local daemons at most; asked one after another keeps this simple.
+    for (engine, q) in &wanted {
+        answers.push(ask(&engines, &dir, &caller, &agent, *engine, q).await);
+    }
+    Json(json!({ "agent": agent, "answers": answers })).into_response()
 }
 
-#[utoipa::path(get, path = "/souls", tag = "souls",
-    responses((status = 200, body = [SoulEntry])))]
-async fn souls() -> Json<Vec<SoulEntry>> {
-    Json(
-        registry::scan()
-            .into_values()
-            .map(|s| SoulEntry {
-                storage_id: s.storage_id,
-                root: s.root.display().to_string(),
-            })
-            .collect(),
+// ---------------------------------------------------------------------------
+// turns-near-images: the first question that needs two engines.
+//
+// Pan knows when each image arrived. ravel knows when each conversation turn
+// happened. Neither daemon can ask the other, so the join happens here: ask
+// Pan for the newest images, then ask ravel, once per image, for the turns
+// inside the window around that image's time.
+//
+// Pan returns pan:createdDate as plain text with a UTC offset
+// (2026-11-08T01:58:38-08:00). ravel stores real xsd:dateTime values in UTC.
+// The window is computed here from Pan's text and sent to ravel in UTC.
+// pan:createdDate is when the image reached Pan, not when it was asked for.
+// ---------------------------------------------------------------------------
+
+const PAN_IMAGES: &str = "PREFIX pan: <https://repolex.ai/ontology/pan/> \
+SELECT ?image ?created WHERE { GRAPH ?g { ?image a pan:Image ; pan:createdDate ?created } } \
+ORDER BY DESC(?created) LIMIT ";
+
+const MAX_TURNS_PER_IMAGE: usize = 200;
+
+fn ravel_window(lo: DateTime<Utc>, hi: DateTime<Utc>, text_chars: u32) -> String {
+    let f = |d: DateTime<Utc>| d.to_rfc3339_opts(SecondsFormat::Secs, true);
+    format!(
+        "PREFIX r: <https://repolex.ai/ontology/ravel/> PREFIX xsd: <http://www.w3.org/2001/XMLSchema#> \
+SELECT DISTINCT ?turn ?ts ?role (SUBSTR(?text, 1, {text_chars}) AS ?start) WHERE {{ \
+GRAPH ?g {{ ?turn r:timestamp ?ts ; r:role ?role . OPTIONAL {{ ?turn r:text ?text }} }} \
+FILTER(?ts >= \"{}\"^^xsd:dateTime && ?ts <= \"{}\"^^xsd:dateTime) }} ORDER BY ?ts LIMIT {}",
+        f(lo),
+        f(hi),
+        MAX_TURNS_PER_IMAGE + 1
     )
 }
 
-#[utoipa::path(get, path = "/souls/{storage_id}/sparql", tag = "sparql",
-    params(
-        ("storage_id" = String, Path, description = "The soul's genesis SHA (40 hex)"),
-        ("query" = String, Query, description = "SPARQL query text")),
-    responses(
-        (status = 200, description = "W3C application/sparql-results+json (SELECT/ASK) or application/n-triples (CONSTRUCT/DESCRIBE)"),
-        (status = 400, body = ErrorBody, description = "Malformed storage_id or query"),
-        (status = 404, body = ErrorBody, description = "Unknown storage_id — never a fallback"),
-        (status = 503, body = ErrorBody, description = "Soul has no synced store")))]
-async fn sparql_get(
-    AxPath(storage_id): AxPath<String>,
-    AxQuery(params): AxQuery<HashMap<String, String>>,
-) -> Response {
-    match params.get("query") {
-        Some(q) => run(&storage_id, q),
-        None => err(StatusCode::BAD_REQUEST, "missing ?query= parameter".to_string()),
+fn bindings(result: &Option<Value>) -> Vec<Map<String, Value>> {
+    result
+        .as_ref()
+        .and_then(|v| v.pointer("/results/bindings"))
+        .and_then(Value::as_array)
+        .map(|rows| rows.iter().filter_map(|r| r.as_object().cloned()).collect())
+        .unwrap_or_default()
+}
+
+fn cell(row: &Map<String, Value>, var: &str) -> Option<String> {
+    row.get(var).and_then(|c| c.get("value")).and_then(Value::as_str).map(str::to_string)
+}
+
+fn param<T: std::str::FromStr>(q: &HashMap<String, String>, name: &str, default: T, ok: impl Fn(&T) -> bool, rule: &str) -> Result<T, Response> {
+    match q.get(name) {
+        None => Ok(default),
+        Some(raw) => raw
+            .parse::<T>()
+            .ok()
+            .filter(|v| ok(v))
+            .ok_or_else(|| err(StatusCode::BAD_REQUEST, format!("{name}={raw:?} is not valid: {rule}"))),
     }
 }
 
-#[utoipa::path(post, path = "/souls/{storage_id}/sparql", tag = "sparql",
-    params(("storage_id" = String, Path, description = "The soul's genesis SHA (40 hex)")),
-    request_body(content = QueryBody,
-        description = "application/sparql-query (raw), application/x-www-form-urlencoded (query=…), or application/json {\"query\": …}"),
-    responses(
-        (status = 200, description = "W3C application/sparql-results+json (SELECT/ASK) or application/n-triples (CONSTRUCT/DESCRIBE)"),
-        (status = 400, body = ErrorBody),
-        (status = 404, body = ErrorBody),
-        (status = 503, body = ErrorBody)))]
-async fn sparql_post(
-    AxPath(storage_id): AxPath<String>,
-    headers: HeaderMap,
-    body: axum::body::Bytes,
+async fn turns_near_images(
+    State(engines): State<Shared>,
+    Path(id): Path<String>,
+    Query(q): Query<HashMap<String, String>>,
 ) -> Response {
-    let ct = headers
-        .get(header::CONTENT_TYPE)
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("")
-        .to_ascii_lowercase();
-    let text = String::from_utf8_lossy(&body).to_string();
-    if ct.starts_with("application/sparql-query") {
-        run(&storage_id, &text)
-    } else if ct.starts_with("application/x-www-form-urlencoded") {
-        match form_urlencoded::parse(body.as_ref()).find(|(k, _)| k == "query") {
-            Some((_, q)) => run(&storage_id, &q),
-            None => err(StatusCode::BAD_REQUEST, "missing query= form field".to_string()),
-        }
-    } else if ct.starts_with("application/json") {
-        match serde_json::from_str::<QueryBody>(&text) {
-            Ok(b) => run(&storage_id, &b.query),
-            Err(e) => err(StatusCode::BAD_REQUEST, format!("invalid JSON body: {e}")),
-        }
-    } else {
-        run(&storage_id, &text)
+    let parsed = (|| {
+        Ok::<_, Response>((
+            param(&q, "minutes", 5i64, |v| (1..=1440).contains(v), "a whole number of minutes from 1 to 1440")?,
+            param(&q, "images", 20u32, |v| (1..=200).contains(v), "how many of the newest images to look at, from 1 to 200")?,
+            param(&q, "text_chars", 120u32, |v| *v <= 2000, "how many characters of each turn to return, from 0 to 2000")?,
+        ))
+    })();
+    let (minutes, images, text_chars) = match parsed {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let (dir, agent) = match find(&engines, &id).await {
+        Ok(x) => x,
+        Err(r) => return r,
+    };
+    let dir = Arc::new(dir);
+    let caller = Caller::default();
+
+    let pan = ask(&engines, &dir, &caller, &agent, Engine::Pan, &format!("{PAN_IMAGES}{images}")).await;
+    let pan_store = pan.store.clone();
+    let image_rows = bindings(&pan.result);
+
+    // One ravel question per image, at most eight in flight.
+    let gate = Arc::new(Semaphore::new(8));
+    let mut jobs: JoinSet<(usize, Option<Answer>, Option<String>)> = JoinSet::new();
+    for (i, row) in image_rows.iter().enumerate() {
+        let created = cell(row, "created");
+        let (engines, dir, agent, caller, gate) = (engines.clone(), dir.clone(), agent.clone(), caller.clone(), gate.clone());
+        jobs.spawn(async move {
+            let when = match created.as_deref().map(DateTime::parse_from_rfc3339) {
+                Some(Ok(d)) => d.with_timezone(&Utc),
+                _ => return (i, None, Some(format!("Pan's createdDate {created:?} is not a date with a UTC offset, so no window could be computed"))),
+            };
+            let span = Duration::minutes(minutes);
+            let _permit = gate.acquire().await;
+            let a = ask(&engines, &dir, &caller, &agent, Engine::Ravel, &ravel_window(when - span, when + span, text_chars)).await;
+            (i, Some(a), None)
+        });
     }
+    let mut per_image: Vec<(Option<Answer>, Option<String>)> = image_rows.iter().map(|_| (None, None)).collect();
+    while let Some(done) = jobs.join_next().await {
+        match done {
+            Ok((i, a, problem)) => per_image[i] = (a, problem),
+            Err(e) => tracing::error!("a ravel lookup task failed: {e}"),
+        }
+    }
+
+    // ravel's status for the whole request: the first failure, if any.
+    let mut ravel_status = json!({
+        "agent": agent.id, "engine": Engine::Ravel, "store": agent.stores.get(&Engine::Ravel), "status": "ok", "error": null
+    });
+    if image_rows.is_empty() && !agent.stores.contains_key(&Engine::Ravel) {
+        ravel_status = ask(&engines, &dir, &caller, &agent, Engine::Ravel, "ASK {}").await.summary();
+    }
+
+    let mut out_images = Vec::new();
+    for (row, (answer, problem)) in image_rows.iter().zip(per_image) {
+        let mut image = json!({
+            "agent": agent.id,
+            "engine": Engine::Pan,
+            "store": pan_store,
+            "image": cell(row, "image"),
+            "created": cell(row, "created"),
+        });
+        match answer {
+            Some(a) if a.status == "ok" => {
+                let rows = bindings(&a.result);
+                let more = rows.len() > MAX_TURNS_PER_IMAGE;
+                let turns: Vec<Value> = rows
+                    .iter()
+                    .take(MAX_TURNS_PER_IMAGE)
+                    .map(|t| {
+                        json!({
+                            "agent": a.agent, "engine": Engine::Ravel, "store": a.store,
+                            "turn": cell(t, "turn"), "timestamp": cell(t, "ts"),
+                            "role": cell(t, "role"), "text": cell(t, "start"),
+                        })
+                    })
+                    .collect();
+                image["turn_count"] = json!(turns.len());
+                image["more_turns_not_shown"] = json!(more);
+                image["turns"] = json!(turns);
+            }
+            Some(a) => {
+                image["turns"] = Value::Null;
+                if ravel_status["status"] == "ok" {
+                    ravel_status = a.summary();
+                }
+            }
+            None => {
+                image["turns"] = Value::Null;
+                image["problem"] = json!(problem);
+            }
+        }
+        out_images.push(image);
+    }
+
+    Json(json!({
+        "question": "turns-near-images",
+        "agent": agent,
+        "minutes": minutes,
+        "note": "created is when the image reached Pan, not when it was asked for",
+        "sources": [pan.summary(), ravel_status],
+        "images": out_images,
+    }))
+    .into_response()
 }
 
-#[utoipa::path(get, path = "/souls/{storage_id}/media", tag = "media",
-    params(("storage_id" = String, Path)),
-    responses((status = 501, body = ErrorBody, description = "Files lane is spec'd but not built — lands with Pan-in-git-lex mode")))]
-async fn media_unimplemented(AxPath(storage_id): AxPath<String>) -> Response {
-    // Validate identity FIRST even on the stub — the boundary rule holds on
-    // every route from day one.
-    if let Err(resp) = resolve_or_respond(&storage_id) {
-        return resp;
-    }
+async fn needs_agent() -> Response {
     err(
-        StatusCode::NOT_IMPLEMENTED,
-        "files lane not built yet: place/retrieve media lands with Pan-in-git-lex mode (Mode 2)".to_string(),
+        StatusCode::BAD_REQUEST,
+        "this request names no agent, and Syrinx has no default agent. Put the agent's id in the path: /agents/{id}/query. GET /agents lists them",
     )
 }
 
-#[utoipa::path(get, path = "/health", tag = "meta",
-    responses((status = 200, body = HealthResponse)))]
-async fn health() -> Json<HealthResponse> {
-    Json(HealthResponse {
-        ok: true,
-        souls: registry::scan().len(),
-        version: env!("CARGO_PKG_VERSION").to_string(),
-    })
+async fn not_found() -> Response {
+    err(StatusCode::NOT_FOUND, "no such route. GET /health, GET /agents, GET /agents/{id}, POST /agents/{id}/{engine}/sparql, POST /agents/{id}/query, GET /agents/{id}/turns-near-images")
 }
 
-#[derive(OpenApi)]
-#[openapi(
-    info(
-        title = "Syrinx",
-        description = "One endpoint over many souls. Routes a request addressed to a storage_id (the soul's genesis SHA) to that ONE soul's git-lex store, runs it there, relays the result. A router, NOT a federator: nothing is merged, and there is never a default soul — malformed id = 400, unknown id = 404. Per-soul SPARQL speaks the identical surface as `git-lex-serve query` (SPARQL 1.2 via oxigraph rdf-12 over the standard protocol).",
-    ),
-    paths(souls, sparql_get, sparql_post, media_unimplemented, health),
-    components(schemas(HealthResponse, SoulEntry, QueryBody, ErrorBody)),
-    tags(
-        (name = "souls", description = "Registry of routable souls"),
-        (name = "sparql", description = "Per-soul SPARQL (identical surface to git-lex-serve query)"),
-        (name = "media", description = "Per-soul file placement/retrieval (Mode-2 future)"),
-        (name = "meta", description = "Router status")
-    )
-)]
-pub struct ApiDoc;
-
-pub fn router() -> Router {
+pub fn router(engines: Engines) -> Router {
     Router::new()
-        .route("/souls", get(souls))
-        .route("/souls/{storage_id}/sparql", get(sparql_get).post(sparql_post))
-        .route("/souls/{storage_id}/media", get(media_unimplemented))
         .route("/health", get(health))
-        .merge(SwaggerUi::new("/swagger-ui").url("/api-docs/openapi.json", ApiDoc::openapi()))
-        .layer(tower_http::trace::TraceLayer::new_for_http())
+        .route("/agents", get(agents))
+        .route("/agents/{id}", get(agent))
+        .route("/agents/{id}/query", post(query_many))
+        .route("/agents/{id}/turns-near-images", get(turns_near_images))
+        .route("/agents/{id}/{engine}/sparql", post(sparql_one))
+        .route("/query", post(needs_agent).get(needs_agent))
+        .route("/sparql", post(needs_agent).get(needs_agent))
+        .fallback(not_found)
+        .with_state(Arc::new(engines))
 }
 
-/// Serve until ctrl-c.
-pub async fn serve(bind: &str, port: u16) -> anyhow::Result<()> {
-    let app = router();
+pub async fn serve(bind: &str, port: u16, engines: Engines) -> anyhow::Result<()> {
     let addr = format!("{bind}:{port}");
     let listener = tokio::net::TcpListener::bind(&addr).await?;
-    tracing::info!("syrinx routing on http://{addr} (swagger at /swagger-ui)");
-    axum::serve(listener, app)
+    tracing::info!(
+        "syrinx listening on http://{addr}; gitlexd {}, pand {}, raveld {}",
+        engines.base(Engine::GitLex),
+        engines.base(Engine::Pan),
+        engines.base(Engine::Ravel)
+    );
+    axum::serve(listener, router(engines))
         .with_graceful_shutdown(async {
             let _ = tokio::signal::ctrl_c().await;
             tracing::info!("shutting down");
         })
         .await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_window_is_sent_to_ravel_in_utc() {
+        let d = DateTime::parse_from_rfc3339("2026-11-06T07:23:16-08:00").unwrap().with_timezone(&Utc);
+        let q = ravel_window(d - Duration::minutes(5), d + Duration::minutes(5), 70);
+        assert!(q.contains("\"2026-11-06T15:18:16Z\"^^xsd:dateTime"), "{q}");
+        assert!(q.contains("\"2026-11-06T15:28:16Z\"^^xsd:dateTime"), "{q}");
+    }
 }

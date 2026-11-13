@@ -1,0 +1,216 @@
+//! The directory: which agents exist, and which engines hold a store for each.
+//!
+//! Syrinx keeps no list of its own. On every request it asks the three
+//! daemons what they serve and lines the answers up by the first six
+//! characters of the agent's first-commit id, which is the one spelling all
+//! three share. Nothing is cached and nothing is written.
+//!
+//! There is never a default agent. An id that is missing, malformed, unknown
+//! or ambiguous is an error, every time.
+
+use crate::engines::{Engine, EngineError, Engines};
+use serde::Serialize;
+use std::collections::{BTreeMap, BTreeSet};
+
+pub const SHORT: usize = 6;
+
+#[derive(Clone, Debug, Serialize)]
+pub struct Agent {
+    /// First six characters of the first-commit id.
+    pub id: String,
+    /// The full 40-character first-commit id, when gitlexd knows the agent.
+    pub genesis: Option<String>,
+    pub name: Option<String>,
+    /// Engine name -> the store id as that engine's daemon spells it.
+    pub stores: BTreeMap<Engine, String>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct EngineState {
+    pub daemon: &'static str,
+    pub address: String,
+    pub up: bool,
+    pub stores: usize,
+    pub error: Option<String>,
+}
+
+pub struct Directory {
+    pub agents: BTreeMap<String, Agent>,
+    pub engines: BTreeMap<Engine, EngineState>,
+    /// Six-character ids that two different full ids share. Never routed.
+    collisions: BTreeSet<String>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum ResolveError {
+    /// Not 6 to 40 hex characters.
+    Malformed,
+    /// Well formed, and no daemon that answered knows it.
+    Unknown,
+    /// Not found, but a daemon was down, so "unknown" cannot be claimed.
+    CannotTell(Vec<&'static str>),
+    /// More than one agent matches.
+    Ambiguous,
+}
+
+impl Directory {
+    pub async fn load(engines: &Engines) -> Directory {
+        let (lex, pan, ravel) = tokio::join!(
+            engines.list(Engine::GitLex),
+            engines.list(Engine::Pan),
+            engines.list(Engine::Ravel)
+        );
+        let mut dir = Directory { agents: BTreeMap::new(), engines: BTreeMap::new(), collisions: BTreeSet::new() };
+        // gitlexd first: it is the one that knows full ids and names.
+        for (engine, listed) in [(Engine::GitLex, lex), (Engine::Pan, pan), (Engine::Ravel, ravel)] {
+            let mut state = EngineState {
+                daemon: engine.daemon(),
+                address: engines.base(engine).to_string(),
+                up: true,
+                stores: 0,
+                error: None,
+            };
+            match listed {
+                Ok(entries) => {
+                    state.stores = entries.len();
+                    for entry in entries {
+                        dir.add(engine, entry.id, entry.name);
+                    }
+                }
+                Err(err) => {
+                    state.up = false;
+                    state.error = Some(match err {
+                        EngineError::Down(m) | EngineError::NoStore(m) | EngineError::BadQuery(m) | EngineError::Failed(m) => m,
+                    });
+                }
+            }
+            dir.engines.insert(engine, state);
+        }
+        dir
+    }
+
+    fn add(&mut self, engine: Engine, store_id: String, name: Option<String>) {
+        if store_id.len() < SHORT || !is_hex(&store_id) {
+            tracing::warn!(engine = engine.name(), id = %store_id, "daemon listed a store whose id is not hex; skipped");
+            return;
+        }
+        let short = store_id[..SHORT].to_string();
+        let full = (store_id.len() == 40).then(|| store_id.clone());
+        let agent = self.agents.entry(short.clone()).or_insert_with(|| Agent {
+            id: short.clone(),
+            genesis: None,
+            name: None,
+            stores: BTreeMap::new(),
+        });
+        match (&agent.genesis, &full) {
+            (Some(have), Some(new)) if have != new => {
+                tracing::warn!(id = %short, "two different full ids share this short id; it will not be routed");
+                self.collisions.insert(short);
+                return;
+            }
+            (None, Some(_)) => agent.genesis = full,
+            _ => {}
+        }
+        if agent.name.is_none() {
+            agent.name = name;
+        }
+        if agent.stores.contains_key(&engine) {
+            tracing::warn!(engine = engine.name(), id = %short, "daemon listed two stores with this short id; it will not be routed");
+            self.collisions.insert(short);
+            return;
+        }
+        agent.stores.insert(engine, store_id);
+    }
+
+    pub fn down(&self) -> Vec<&'static str> {
+        self.engines.values().filter(|s| !s.up).map(|s| s.daemon).collect()
+    }
+
+    pub fn listed(&self) -> Vec<&Agent> {
+        self.agents.values().filter(|a| !self.collisions.contains(&a.id)).collect()
+    }
+
+    /// Turn the id a caller sent into one agent, or refuse.
+    pub fn resolve(&self, id: &str) -> Result<&Agent, ResolveError> {
+        let id = id.to_ascii_lowercase();
+        if id.len() < SHORT || id.len() > 40 || !is_hex(&id) {
+            return Err(ResolveError::Malformed);
+        }
+        let short = &id[..SHORT];
+        if self.collisions.contains(short) {
+            return Err(ResolveError::Ambiguous);
+        }
+        let not_found = || {
+            let down = self.down();
+            if down.is_empty() { ResolveError::Unknown } else { ResolveError::CannotTell(down) }
+        };
+        let agent = self.agents.get(short).ok_or_else(not_found)?;
+        if id.len() > SHORT {
+            // A longer id must match the full id. If no daemon has told us
+            // the full id, the extra characters cannot be checked, and an id
+            // that cannot be checked is not accepted.
+            match &agent.genesis {
+                Some(full) if full.starts_with(&id) => {}
+                _ => return Err(not_found()),
+            }
+        }
+        Ok(agent)
+    }
+}
+
+fn is_hex(s: &str) -> bool {
+    !s.is_empty() && s.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn dir() -> Directory {
+        let mut d = Directory { agents: BTreeMap::new(), engines: BTreeMap::new(), collisions: BTreeSet::new() };
+        d.add(Engine::GitLex, "b5f080a1bd3c1c143c7397f8835157363e990d7b".into(), Some("m4xx".into()));
+        d.add(Engine::Ravel, "b5f080".into(), None);
+        d.add(Engine::Pan, "000000".into(), None);
+        d
+    }
+
+    #[test]
+    fn malformed_ids_are_refused() {
+        let d = dir();
+        for bad in ["", "b5f08", "zzzzzz", "../../etc/passwd", "b5f080a1bd3c1c143c7397f8835157363e990d7b0"] {
+            assert_eq!(d.resolve(bad).unwrap_err(), ResolveError::Malformed, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn short_and_full_ids_resolve_to_the_same_agent() {
+        let d = dir();
+        let a = d.resolve("b5f080").unwrap();
+        assert_eq!(a.name.as_deref(), Some("m4xx"));
+        assert_eq!(a.stores.len(), 2);
+        assert_eq!(d.resolve("B5F080A1BD3C1C143C7397F8835157363E990D7B").unwrap().id, "b5f080");
+        assert_eq!(d.resolve("b5f080a1").unwrap().id, "b5f080");
+    }
+
+    #[test]
+    fn a_longer_id_must_match_the_full_id() {
+        let d = dir();
+        assert_eq!(d.resolve("b5f080ff").unwrap_err(), ResolveError::Unknown);
+        // 000000 is known only by six characters, so a longer spelling cannot be checked.
+        assert_eq!(d.resolve("0000000").unwrap_err(), ResolveError::Unknown);
+        assert!(d.resolve("000000").is_ok());
+    }
+
+    #[test]
+    fn unknown_is_unknown_and_never_a_default() {
+        assert_eq!(dir().resolve("abcdef").unwrap_err(), ResolveError::Unknown);
+    }
+
+    #[test]
+    fn shared_short_ids_are_not_routed() {
+        let mut d = dir();
+        d.add(Engine::GitLex, "b5f080ffffffffffffffffffffffffffffffffff".into(), None);
+        assert_eq!(d.resolve("b5f080").unwrap_err(), ResolveError::Ambiguous);
+        assert!(d.listed().iter().all(|a| a.id != "b5f080"));
+    }
+}
