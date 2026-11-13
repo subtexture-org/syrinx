@@ -231,4 +231,26 @@ mod tests {
         assert_eq!(engine_for("https://repolex.ai/ontology/pan/x"), None);
         assert_eq!(engine_for("syrinx:700c5b/pan"), None);
     }
+
+    fn bound(query: &str) -> bool {
+        let q = SparqlParser::new().parse_query(query).unwrap();
+        let (evaluator, empty) = (QueryEvaluator::new(), Dataset::new());
+        let QueryResults::Solutions(mut rows) = evaluator.prepare(&q).execute(&empty).unwrap() else { panic!("not a SELECT") };
+        rows.next().unwrap().unwrap().get("x").is_some()
+    }
+
+    /// Pins a fault in oxigraph's optimizer (sparopt 0.3.6 to 0.3.9, traced by
+    /// w4r3z-lex, 2026-11-13). It treats `+` as commutative and orders the
+    /// two sides by hash, and the evaluator has no case for duration +
+    /// dateTime, so dateTime + duration is unbound for about half of all
+    /// inputs, depending even on a variable's name. Subtraction is not
+    /// reordered. Nothing Syrinx ships or documents may add a duration to a
+    /// date. When this test fails, an upgrade has fixed it: delete the test
+    /// and the warning in the README.
+    #[test]
+    fn date_plus_duration_is_still_broken_upstream() {
+        let x = "PREFIX xsd: <http://www.w3.org/2001/XMLSchema#> SELECT ?x WHERE { BIND(";
+        assert!(!bound(&format!("{x}\"2026-11-12T23:01:53-08:00\"^^xsd:dateTime + \"PT5M\"^^xsd:dayTimeDuration AS ?x) }}")));
+        assert!(bound(&format!("{x}\"2026-11-12T23:01:53-08:00\"^^xsd:dateTime - \"-PT5M\"^^xsd:dayTimeDuration AS ?x) }}")));
+    }
 }

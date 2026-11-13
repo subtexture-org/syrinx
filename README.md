@@ -154,9 +154,19 @@ Things to know:
 - **Pan dates are text.** Compare `pan:createdDate` as text inside the Pan
   block, and cast it with `xsd:dateTime(...)` outside before comparing it
   with a ravel time.
-- **Compare times by their difference**, as above. Adding a duration to a
-  time (`?t + "PT5M"^^xsd:dayTimeDuration`) returns nothing for some times.
-- **ravel needs `GRAPH ?g { ... }`** inside its block. git-lex does not.
+- **Never add a duration to a time.** `?t + "PT5M"^^xsd:dayTimeDuration`
+  returns nothing for about half of all inputs, with no error, because of
+  a fault in the SPARQL library all the engines share. Subtract instead:
+  compare the difference of two times as above, or write
+  `?t - "-PT5M"^^xsd:dayTimeDuration`.
+- **ravel needs `GRAPH ?g { ... }`** inside its block.
+- **git-lex repeats rows without a graph clause.** It keeps each fact in a
+  current graph and a history graph. For current facts, wrap the block in
+  `GRAPH <https://repolex.ai/git-lex/NamedGraph/now> { ... }`.
+- **A join that follows links needs two calls today.** "These notes, and
+  the images they point to" cannot be bounded by a date in the second
+  block. Ask the first store, then send the ids you got to the second
+  inside `VALUES ?image { ... }`.
 - A query with no `SERVICE` block reads nothing, because Syrinx holds no
   data.
 
