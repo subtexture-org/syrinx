@@ -53,6 +53,11 @@ pub struct StoreEntry {
     /// 6 from pand and raveld). This is what goes back in the URL.
     pub id: String,
     pub name: Option<String>,
+    /// What the daemon says about how current this store is, passed on
+    /// as the daemon gave it. gitlexd: the commit its graph is synced to.
+    /// raveld: when it last mirrored the transcripts. pand reports nothing;
+    /// its store is the original, not a copy of something else.
+    pub as_of: Option<Value>,
 }
 
 #[derive(Debug)]
@@ -130,7 +135,17 @@ impl Engines {
                 .and_then(Value::as_str)
                 .map(str::to_string)
                 .or_else(|| row.get(path_key).and_then(Value::as_str).and_then(folder_name));
-            out.push(StoreEntry { id: id.to_ascii_lowercase(), name });
+            let pick = |keys: &[&str]| {
+                let m: serde_json::Map<String, Value> =
+                    keys.iter().filter_map(|k| row.get(*k).map(|v| (k.to_string(), v.clone()))).collect();
+                (!m.is_empty()).then_some(Value::Object(m))
+            };
+            let as_of = match e {
+                Engine::GitLex => pick(&["synced_to", "syncing", "last_error"]),
+                Engine::Ravel => pick(&["last_sync", "last_error"]),
+                Engine::Pan => None,
+            };
+            out.push(StoreEntry { id: id.to_ascii_lowercase(), name, as_of });
         }
         Ok(out)
     }

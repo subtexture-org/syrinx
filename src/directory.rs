@@ -10,6 +10,7 @@
 
 use crate::engines::{Engine, EngineError, Engines};
 use serde::Serialize;
+use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub const SHORT: usize = 6;
@@ -23,6 +24,9 @@ pub struct Agent {
     pub name: Option<String>,
     /// Engine name -> the store id as that engine's daemon spells it.
     pub stores: BTreeMap<Engine, String>,
+    /// Engine name -> how current that store is, as its daemon reported it
+    /// when this request was answered. Absent for engines that report none.
+    pub as_of: BTreeMap<Engine, Value>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -74,7 +78,7 @@ impl Directory {
                 Ok(entries) => {
                     state.stores = entries.len();
                     for entry in entries {
-                        dir.add(engine, entry.id, entry.name);
+                        dir.add(engine, entry.id, entry.name, entry.as_of);
                     }
                 }
                 Err(err) => {
@@ -89,7 +93,7 @@ impl Directory {
         dir
     }
 
-    fn add(&mut self, engine: Engine, store_id: String, name: Option<String>) {
+    fn add(&mut self, engine: Engine, store_id: String, name: Option<String>, as_of: Option<Value>) {
         if store_id.len() < SHORT || !is_hex(&store_id) {
             tracing::warn!(engine = engine.name(), id = %store_id, "daemon listed a store whose id is not hex; skipped");
             return;
@@ -101,6 +105,7 @@ impl Directory {
             genesis: None,
             name: None,
             stores: BTreeMap::new(),
+            as_of: BTreeMap::new(),
         });
         match (&agent.genesis, &full) {
             (Some(have), Some(new)) if have != new => {
@@ -120,6 +125,9 @@ impl Directory {
             return;
         }
         agent.stores.insert(engine, store_id);
+        if let Some(v) = as_of {
+            agent.as_of.insert(engine, v);
+        }
     }
 
     pub fn down(&self) -> Vec<&'static str> {
@@ -168,9 +176,9 @@ mod tests {
 
     fn dir() -> Directory {
         let mut d = Directory { agents: BTreeMap::new(), engines: BTreeMap::new(), collisions: BTreeSet::new() };
-        d.add(Engine::GitLex, "b5f080a1bd3c1c143c7397f8835157363e990d7b".into(), Some("m4xx".into()));
-        d.add(Engine::Ravel, "b5f080".into(), None);
-        d.add(Engine::Pan, "000000".into(), None);
+        d.add(Engine::GitLex, "b5f080a1bd3c1c143c7397f8835157363e990d7b".into(), Some("m4xx".into()), None);
+        d.add(Engine::Ravel, "b5f080".into(), None, None);
+        d.add(Engine::Pan, "000000".into(), None, None);
         d
     }
 
@@ -209,7 +217,7 @@ mod tests {
     #[test]
     fn shared_short_ids_are_not_routed() {
         let mut d = dir();
-        d.add(Engine::GitLex, "b5f080ffffffffffffffffffffffffffffffffff".into(), None);
+        d.add(Engine::GitLex, "b5f080ffffffffffffffffffffffffffffffffff".into(), None, None);
         assert_eq!(d.resolve("b5f080").unwrap_err(), ResolveError::Ambiguous);
         assert!(d.listed().iter().all(|a| a.id != "b5f080"));
     }

@@ -49,6 +49,10 @@ pub(crate) struct Answer {
     pub(crate) engine: Engine,
     /// The store id as that engine spells it; null when the engine has none for this agent.
     store: Option<String>,
+    /// How current that store is, as its daemon reported it just before the
+    /// question was sent: gitlexd's synced commit, raveld's last mirror time.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    as_of: Option<Value>,
     /// ok | no_store | engine_down | bad_query | error | denied
     pub(crate) status: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -72,7 +76,7 @@ impl Answer {
 
     /// The label and status without the rows.
     pub(crate) fn summary(&self) -> Value {
-        json!({ "agent": self.agent, "engine": self.engine, "store": self.store, "status": self.status, "error": self.error })
+        json!({ "agent": self.agent, "engine": self.engine, "store": self.store, "as_of": self.as_of, "status": self.status, "error": self.error })
     }
 }
 
@@ -82,6 +86,7 @@ pub(crate) async fn ask(engines: &Engines, dir: &Directory, caller: &Caller, age
         agent: agent.id.clone(),
         engine,
         store: agent.stores.get(&engine).cloned(),
+        as_of: agent.as_of.get(&engine).cloned(),
         status: "ok",
         error: None,
         result: None,

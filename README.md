@@ -82,6 +82,18 @@ one of:
 | `error` | the engine failed some other way | 502 |
 | `denied` | the caller may not read this store (not enforced yet) | 403 |
 
+Every answer also carries `as_of` when the daemon reports how current its
+store is, read just before the question was sent:
+
+| Engine | `as_of` | Meaning |
+|---|---|---|
+| `git-lex` | `synced_to`, `syncing`, `last_error` | the commit the graph was built from, and whether a newer build is running |
+| `ravel` | `last_sync`, `last_error` | when the transcripts were last copied in |
+| `pan` | absent | pand reports nothing; its store is the original |
+
+A document saved after `synced_to`, or a turn spoken after `last_sync`, is
+not in the answer yet.
+
 Each engine keeps its facts in its own named graphs and vocabulary, so a
 question written for one engine will not run unchanged on another.
 
