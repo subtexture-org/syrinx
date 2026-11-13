@@ -122,19 +122,16 @@ impl Engines {
             Engine::Pan | Engine::Ravel => body.as_array(),
         }
         .ok_or_else(|| EngineError::Failed(format!("{} {path} returned an unexpected shape", e.daemon())))?;
-        let (id_key, path_key) = match e {
-            Engine::GitLex => ("genesis", "path"),
-            Engine::Pan => ("id", "root"),
-            Engine::Ravel => ("id", "path"),
+        let id_key = match e {
+            Engine::GitLex => "genesis",
+            Engine::Pan | Engine::Ravel => "id",
         };
         let mut out = Vec::new();
         for row in rows {
             let Some(id) = row.get(id_key).and_then(Value::as_str) else { continue };
-            let name = row
-                .get("name")
-                .and_then(Value::as_str)
-                .map(str::to_string)
-                .or_else(|| row.get(path_key).and_then(Value::as_str).and_then(folder_name));
+            // Only a name the daemon gives. pand and raveld give none, and
+            // Syrinx does not make one up from a folder path.
+            let name = row.get("name").and_then(Value::as_str).map(str::to_string);
             let pick = |keys: &[&str]| {
                 let m: serde_json::Map<String, Value> =
                     keys.iter().filter_map(|k| row.get(*k).map(|v| (k.to_string(), v.clone()))).collect();
@@ -222,25 +219,9 @@ fn error_text(v: &Value) -> String {
         .unwrap_or_else(|| v.to_string().chars().take(500).collect())
 }
 
-/// A display name from the folder a daemon reports, for daemons that give a
-/// path and no name. This reads the string the daemon returned; it does not
-/// touch the folder. Pan stores live in `<folder>/.pan`, so step over that.
-fn folder_name(path: &str) -> Option<String> {
-    path.trim_end_matches('/')
-        .rsplit('/')
-        .find(|part| !part.is_empty() && *part != ".pan")
-        .map(str::to_string)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn folder_names() {
-        assert_eq!(folder_name("/x/7R1PL3F0RC3/lUX/.pan").as_deref(), Some("lUX"));
-        assert_eq!(folder_name("/x/7R1PL3F0RC3/spaceGOAT").as_deref(), Some("spaceGOAT"));
-    }
 
     #[test]
     fn engine_names_round_trip() {

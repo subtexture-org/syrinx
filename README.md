@@ -153,13 +153,13 @@ the exact text sent.
 
 Things to know:
 
-- **The engine names.** `SERVICE <https://repolex.ai/ontology/pan/>`,
-  `<https://repolex.ai/ontology/ravel/>` and
-  `<https://repolex.ai/ontology/git-lex/>`, which read as `SERVICE pan:`
-  once the prefix is declared. `<syrinx:pan>`, `<syrinx:ravel>` and
-  `<syrinx:git-lex>` are also accepted for now. Any other address is
-  refused: Syrinx never sends a query to an address the query supplies, and
-  a block cannot name another agent.
+- **The engine names** are the engines' ontology namespaces:
+  `<https://repolex.ai/ontology/git-lex/>`,
+  `<https://repolex.ai/ontology/pan/>` and
+  `<https://repolex.ai/ontology/ravel/>`. With the prefix declared, write
+  `SERVICE pan:`. Syrinx sends a block only to the store of the agent in
+  the address. It never sends a query to any other address, and a block
+  cannot name another agent.
 - **Bound every block yourself.** Each block is sent as written. Rows found
   in one block are not passed into the next, so an unbounded block fetches
   everything in that store. Put a date `FILTER` or a `LIMIT` inside it.
@@ -188,17 +188,20 @@ Things to know:
 curl 'localhost:7405/agents/495d8c/turns-near-images?minutes=5&images=20'
 ```
 
+The images most recently asked for, each with ravel's conversation turns
+from within `minutes` of that moment. The moment is the image's
+`pan:renderRequestDate`. An image that does not carry that field is not
+listed, and no other date stands in for it.
+
 | Parameter | Default | Range |
 |---|---|---|
-| `minutes` | 5 | 1 to 1440. The window on each side of the image's time |
-| `images` | 20 | 1 to 200. How many of the newest images to look at |
-| `text_chars` | 120 | 0 to 2000. How much of each turn's text to return |
+| `minutes` | 5 | 1 to 1440 |
+| `images` | 20 | 1 to 200 |
+| `text_chars` | 120 | 0 to 2000, how much of each turn to return |
 
-Each image row and each turn row carries `agent`, `engine` and `store`.
-`sources` says how Pan and ravel each answered. The image's time is
-`pan:createdDate`: when the image reached Pan, not when it was asked for.
-At most 200 turns are returned per image; `more_turns_not_shown` says when
-there were more.
+Each image carries `render_requested`, `turn_count`, `turns`, and
+`more_turns_not_shown` when there were more than 200. `sources` gives Pan's
+and ravel's status.
 
 ## Errors about the agent id
 

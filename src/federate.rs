@@ -6,9 +6,13 @@
 //! Syrinx still holds no data, and answers each SERVICE block by sending it
 //! to one of the agent's stores:
 //!
-//!   SERVICE <syrinx:git-lex> { ... }   the agent's git-lex store, on gitlexd
-//!   SERVICE <syrinx:pan>     { ... }   the agent's Pan store, on pand
-//!   SERVICE <syrinx:ravel>   { ... }   the agent's ravel store, on raveld
+//!   SERVICE <https://repolex.ai/ontology/git-lex/> { ... }   on gitlexd
+//!   SERVICE <https://repolex.ai/ontology/pan/>     { ... }   on pand
+//!   SERVICE <https://repolex.ai/ontology/ravel/>   { ... }   on raveld
+//!
+//! The name of an engine is its ontology namespace (goodlux, 2026-09-03 for
+//! Pan and 2026-11-13 for all three), so a query that declares `PREFIX pan:`
+//! writes `SERVICE pan: { ... }`.
 //!
 //! The agent is the one in the request path. A SERVICE block cannot name
 //! another agent, and any other IRI is refused: Syrinx never sends a query
@@ -20,8 +24,6 @@
 //!     FILTER, a LIMIT in a subquery, a VALUES list).
 //!   - It may evaluate the same block once per row from the other side of a
 //!     join. Identical blocks are asked once per request and reused here.
-//!
-//! These IRIs are provisional (2026-11-13); the scheme is not ruled on.
 
 use crate::access::Caller;
 use crate::directory::{Agent, Directory};
@@ -38,18 +40,12 @@ use std::fmt;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-pub const SCHEME: &str = "syrinx:";
+pub const ONTOLOGY: &str = "https://repolex.ai/ontology/";
 
-/// Which engine a SERVICE IRI names. Two spellings are accepted while the
-/// name is undecided: `syrinx:pan`, and the engine's ontology namespace
-/// (`https://repolex.ai/ontology/pan/`), which is what git-lex's own SERVICE
-/// handler used in September 2026 (git-lex 220af97) and lets a query that
-/// declares `PREFIX pan:` write `SERVICE pan: { ... }`.
+/// Which engine a SERVICE IRI names: the engine's ontology namespace and
+/// nothing else.
 pub fn engine_for(iri: &str) -> Option<Engine> {
-    let name = iri
-        .strip_prefix(SCHEME)
-        .or_else(|| iri.strip_prefix("https://repolex.ai/ontology/").and_then(|rest| rest.strip_suffix('/')))?;
-    Engine::parse(name)
+    Engine::parse(iri.strip_prefix(ONTOLOGY)?.strip_suffix('/')?)
 }
 
 /// Why a SERVICE block could not be answered. The text reaches the caller.
@@ -97,7 +93,7 @@ impl DefaultServiceHandler for Handler {
     ) -> Result<QuerySolutionIter<'static>, ServiceError> {
         let engine = engine_for(service_name.as_str()).ok_or_else(|| {
             ServiceError(format!(
-                "SERVICE <{}> is refused. Syrinx answers only SERVICE <syrinx:git-lex>, <syrinx:pan> and <syrinx:ravel>, for the agent in the request path, and never sends a query to any other address",
+                "SERVICE <{}> is not one of this agent's stores. Syrinx answers SERVICE <https://repolex.ai/ontology/git-lex/>, <https://repolex.ai/ontology/pan/> and <https://repolex.ai/ontology/ravel/>, for the agent in the request path, and never sends a query to any other address",
                 service_name.as_str()
             ))
         })?;
@@ -117,7 +113,7 @@ impl DefaultServiceHandler for Handler {
         let outcome: Result<Rows, String> = match (&answer.result, answer.status) {
             (Some(v), "ok") => parse(v).map_err(|e| format!("{} answered in a shape that is not SPARQL results: {e}", engine.daemon())),
             _ => Err(format!(
-                "SERVICE <{SCHEME}{}>: {}: {}",
+                "SERVICE <{ONTOLOGY}{}/>: {}: {}",
                 engine.name(),
                 answer.status,
                 answer.error.clone().unwrap_or_default()
@@ -224,12 +220,13 @@ mod tests {
 
     #[test]
     fn only_the_three_engines_are_a_service() {
-        assert_eq!(engine_for("syrinx:pan"), Some(Engine::Pan));
+        assert_eq!(engine_for("https://repolex.ai/ontology/pan/"), Some(Engine::Pan));
         assert_eq!(engine_for("https://repolex.ai/ontology/ravel/"), Some(Engine::Ravel));
-        assert_eq!(engine_for("syrinx:git-lex"), Some(Engine::GitLex));
+        assert_eq!(engine_for("https://repolex.ai/ontology/git-lex/"), Some(Engine::GitLex));
+        assert_eq!(engine_for("https://repolex.ai/ontology/soul/"), None);
         assert_eq!(engine_for("http://127.0.0.1:7401/query"), None);
         assert_eq!(engine_for("https://repolex.ai/ontology/pan/x"), None);
-        assert_eq!(engine_for("syrinx:700c5b/pan"), None);
+        assert_eq!(engine_for("syrinx:pan"), None);
     }
 
     fn bound(query: &str) -> bool {

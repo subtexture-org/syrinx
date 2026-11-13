@@ -224,7 +224,7 @@ async fn sparql_federated(State(engines): State<Shared>, Path(id): Path<String>,
         Ok(federate::Outcome::BadQuery(why)) => err(StatusCode::BAD_REQUEST, format!("not a SPARQL query: {why}")),
         Ok(federate::Outcome::Ran { result, error, sources }) => {
             let note = (sources.is_empty() && error.is_none()).then_some(
-                "this query has no SERVICE block, so it read nothing. Syrinx holds no data: put each part inside SERVICE <syrinx:git-lex>, SERVICE <syrinx:pan> or SERVICE <syrinx:ravel>",
+                "this query has no SERVICE block, so it read nothing. Syrinx holds no data: put each part inside SERVICE <https://repolex.ai/ontology/git-lex/>, <https://repolex.ai/ontology/pan/> or <https://repolex.ai/ontology/ravel/>",
             );
             let status = if error.is_some() { StatusCode::BAD_GATEWAY } else { StatusCode::OK };
             (
@@ -281,34 +281,26 @@ async fn query_many(State(engines): State<Shared>, Path(id): Path<String>, Json(
 // Pan for the newest images, then ask ravel, once per image, for the turns
 // inside the window around that image's time.
 //
-// Pan returns pan:createdDate as plain text with a UTC offset
-// (2026-11-08T01:58:38-08:00). ravel stores real xsd:dateTime values in UTC.
-// The window is computed here from Pan's text and sent to ravel in UTC.
-// pan:createdDate is when the image reached Pan, not when it was asked for.
+// The image's time is pan:renderRequestDate, the moment the image was asked
+// for (goodlux, 2026-11-13). It is a field a producer writes, not a guess
+// made here. An image that does not carry it is not in the answer, and no
+// other date stands in for it.
+//
+// Pan returns its dates as plain text with a UTC offset
+// (2026-11-08T01:58:38-08:00). ravel stores xsd:dateTime values in UTC. The
+// window is computed here from Pan's text and sent to ravel in UTC.
 // ---------------------------------------------------------------------------
 
-/// "The newest N images" for Pan, in the shape Pan's owner measured as
-/// cheapest (w4r3z-pan, 2026-11-12, on a store of 223,581 images):
-///   - pick images by the start of their id, not by `a pan:Image`, because
-///     the type join is most of the cost;
-///   - compare `pan:createdDate` as text, because it is stored as plain
-///     text and a typed date comparison silently matches nothing;
-///   - bound the dates, because sorting every image before taking N is the
-///     slow part (11 s unbounded, 2 s bounded, on that store).
-/// `since` is a `YYYY-MM-DD` lower bound; `None` sorts everything.
-fn pan_newest_images(since: Option<&str>, limit: u32) -> String {
-    let bound = since.map(|d| format!(" && ?created >= \"{d}\"")).unwrap_or_default();
+/// "The N images most recently asked for", written the plain way from
+/// Pan's ontology. Nothing here is shaped around how fast Pan answers; a
+/// slow answer is Pan's to fix.
+fn pan_newest_images(limit: u32) -> String {
     format!(
         "PREFIX pan: <https://repolex.ai/ontology/pan/> \
-SELECT ?image ?created WHERE {{ ?image pan:createdDate ?created . \
-FILTER(STRSTARTS(STR(?image), \"https://repolex.ai/pan/Image/\"){bound}) }} \
-ORDER BY DESC(?created) LIMIT {limit}"
+SELECT ?image ?requested WHERE {{ ?image a pan:Image ; pan:renderRequestDate ?requested }} \
+ORDER BY DESC(?requested) LIMIT {limit}"
     )
 }
-
-/// How far back to look for the newest N images, in days, widening on a
-/// miss. The last step has no bound.
-const LOOK_BACK_DAYS: [Option<i64>; 4] = [Some(1), Some(7), Some(31), None];
 
 const MAX_TURNS_PER_IMAGE: usize = 200;
 
@@ -372,21 +364,7 @@ async fn turns_near_images(
     let dir = Arc::new(dir);
     let caller = Caller::default();
 
-    // Ask Pan for the newest images, looking back a day first and widening
-    // only if that does not yield enough. One extra day of margin covers the
-    // bound being a UTC date while Pan's text is local time.
-    let today = Utc::now().date_naive();
-    let mut pan = None;
-    for days in LOOK_BACK_DAYS {
-        let since = days.map(|d| (today - Duration::days(d + 1)).format("%Y-%m-%d").to_string());
-        let a = ask(&engines, &dir, &caller, &agent, Engine::Pan, &pan_newest_images(since.as_deref(), images)).await;
-        let enough = a.status != "ok" || bindings(&a.result).len() >= images as usize;
-        pan = Some(a);
-        if enough {
-            break;
-        }
-    }
-    let pan = pan.expect("LOOK_BACK_DAYS is not empty");
+    let pan = ask(&engines, &dir, &caller, &agent, Engine::Pan, &pan_newest_images(images)).await;
     let pan_store = pan.store.clone();
     let image_rows = bindings(&pan.result);
 
@@ -394,7 +372,7 @@ async fn turns_near_images(
     // batches that share one), at most eight in flight.
     let mut times: Vec<Option<String>> = Vec::new();
     for row in &image_rows {
-        let created = cell(row, "created");
+        let created = cell(row, "requested");
         if !times.contains(&created) {
             times.push(created);
         }
@@ -406,7 +384,7 @@ async fn turns_near_images(
         jobs.spawn(async move {
             let when = match created.as_deref().map(DateTime::parse_from_rfc3339) {
                 Some(Ok(d)) => d.with_timezone(&Utc),
-                _ => return (i, None, Some(format!("Pan's createdDate {created:?} is not a date with a UTC offset, so no window could be computed"))),
+                _ => return (i, None, Some(format!("Pan's renderRequestDate {created:?} is not a date with a UTC offset, so no window could be computed"))),
             };
             let span = Duration::minutes(minutes);
             let _permit = gate.acquire().await;
@@ -424,7 +402,7 @@ async fn turns_near_images(
     let per_image: Vec<(Option<Answer>, Option<String>)> = image_rows
         .iter()
         .map(|row| {
-            let created = cell(row, "created");
+            let created = cell(row, "requested");
             times.iter().position(|t| *t == created).map(|i| per_time[i].clone()).unwrap_or((None, None))
         })
         .collect();
@@ -444,7 +422,7 @@ async fn turns_near_images(
             "engine": Engine::Pan,
             "store": pan_store,
             "image": cell(row, "image"),
-            "created": cell(row, "created"),
+            "render_requested": cell(row, "requested"),
         });
         match answer {
             Some(a) if a.status == "ok" => {
@@ -483,7 +461,7 @@ async fn turns_near_images(
         "question": "turns-near-images",
         "agent": agent,
         "minutes": minutes,
-        "note": "created is when the image reached Pan, not when it was asked for",
+        "note": "render_requested is pan:renderRequestDate. Images that do not carry it are not listed",
         "sources": [pan.summary(), ravel_status],
         "images": out_images,
     }))
@@ -537,14 +515,6 @@ pub async fn serve(bind: &str, port: u16, engines: Engines) -> anyhow::Result<()
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn pan_dates_are_compared_as_text() {
-        let q = pan_newest_images(Some("2026-11-05"), 20);
-        assert!(q.contains("?created >= \"2026-11-05\")"), "{q}");
-        assert!(!q.contains("xsd:dateTime"), "{q}");
-        assert!(!pan_newest_images(None, 20).contains(">="));
-    }
 
     #[test]
     fn the_window_is_sent_to_ravel_in_utc() {
