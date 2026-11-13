@@ -51,6 +51,7 @@ is given against what the daemons list.
 | `GET` | `/agents/{id}` | One agent |
 | `POST` | `/agents/{id}/{engine}/sparql` | One SPARQL question to one store. `{engine}` is `git-lex`, `pan` or `ravel` |
 | `POST` | `/agents/{id}/query` | One SPARQL question per engine, answered together |
+| `POST` | `/agents/{id}/sparql` | One SPARQL question with `SERVICE` blocks, one block per engine, joined by Syrinx (trial) |
 | `GET` | `/agents/{id}/turns-near-images` | Pan's newest images, each with ravel's conversation turns from within N minutes |
 
 ### One question to one store
@@ -98,6 +99,66 @@ curl -X POST localhost:7405/agents/b5f080/query -H 'content-type: application/js
 Returns `{"agent": {...}, "answers": [...]}` with one labelled answer per
 engine, in the shape above. This route returns 200 whenever the agent is
 known; read each answer's `status`.
+
+### One question across engines, with SERVICE (trial)
+
+`SERVICE` is the standard SPARQL way to name another store inside one query
+(SPARQL 1.1 Federated Query). Send one query and put each engine's part in
+its own block. Syrinx sends each block to that engine's store for the agent
+in the address, and joins the answers.
+
+```sparql
+PREFIX pan:   <https://repolex.ai/ontology/pan/>
+PREFIX ravel: <https://repolex.ai/ontology/ravel/>
+PREFIX xsd:   <http://www.w3.org/2001/XMLSchema#>
+SELECT ?image ?turn WHERE {
+  SERVICE pan: {
+    SELECT ?image ?created WHERE {
+      ?image pan:createdDate ?created .
+      FILTER(STRSTARTS(STR(?image), "https://repolex.ai/pan/Image/"))
+      FILTER(?created >= "2026-11-12")
+    } ORDER BY DESC(?created) LIMIT 20
+  }
+  SERVICE ravel: {
+    SELECT ?turn ?ts WHERE {
+      GRAPH ?g { ?turn ravel:timestamp ?ts }
+      FILTER(?ts >= "2026-11-11T00:00:00Z"^^xsd:dateTime)
+    }
+  }
+  BIND(?ts - xsd:dateTime(?created) AS ?gap)
+  FILTER(?gap >= "-PT5M"^^xsd:dayTimeDuration && ?gap <= "PT5M"^^xsd:dayTimeDuration)
+}
+```
+
+```bash
+curl -X POST localhost:7405/agents/495d8c/sparql \
+  -H 'content-type: application/sparql-query' --data-binary @query.rq
+```
+
+The answer carries `result` (W3C SPARQL results) and `sources`: one entry
+per block that was sent, with the store, the row count, the time taken and
+the exact text sent.
+
+Things to know:
+
+- **The engine names.** `SERVICE <https://repolex.ai/ontology/pan/>`,
+  `<https://repolex.ai/ontology/ravel/>` and
+  `<https://repolex.ai/ontology/git-lex/>`, which read as `SERVICE pan:`
+  once the prefix is declared. `<syrinx:pan>`, `<syrinx:ravel>` and
+  `<syrinx:git-lex>` are also accepted for now. Any other address is
+  refused: Syrinx never sends a query to an address the query supplies, and
+  a block cannot name another agent.
+- **Bound every block yourself.** Each block is sent as written. Rows found
+  in one block are not passed into the next, so an unbounded block fetches
+  everything in that store. Put a date `FILTER` or a `LIMIT` inside it.
+- **Pan dates are text.** Compare `pan:createdDate` as text inside the Pan
+  block, and cast it with `xsd:dateTime(...)` outside before comparing it
+  with a ravel time.
+- **Compare times by their difference**, as above. Adding a duration to a
+  time (`?t + "PT5M"^^xsd:dayTimeDuration`) returns nothing for some times.
+- **ravel needs `GRAPH ?g { ... }`** inside its block. git-lex does not.
+- A query with no `SERVICE` block reads nothing, because Syrinx holds no
+  data.
 
 ### Turns near images
 
