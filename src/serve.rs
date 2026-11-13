@@ -41,7 +41,7 @@ fn err(status: StatusCode, msg: impl Into<String>) -> Response {
 }
 
 /// One engine's answer about one agent.
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 struct Answer {
     agent: String,
     engine: Engine,
@@ -313,11 +313,18 @@ async fn turns_near_images(
     let pan_store = pan.store.clone();
     let image_rows = bindings(&pan.result);
 
-    // One ravel question per image, at most eight in flight.
+    // One ravel question per distinct image time (images often arrive in
+    // batches that share one), at most eight in flight.
+    let mut times: Vec<Option<String>> = Vec::new();
+    for row in &image_rows {
+        let created = cell(row, "created");
+        if !times.contains(&created) {
+            times.push(created);
+        }
+    }
     let gate = Arc::new(Semaphore::new(8));
     let mut jobs: JoinSet<(usize, Option<Answer>, Option<String>)> = JoinSet::new();
-    for (i, row) in image_rows.iter().enumerate() {
-        let created = cell(row, "created");
+    for (i, created) in times.iter().cloned().enumerate() {
         let (engines, dir, agent, caller, gate) = (engines.clone(), dir.clone(), agent.clone(), caller.clone(), gate.clone());
         jobs.spawn(async move {
             let when = match created.as_deref().map(DateTime::parse_from_rfc3339) {
@@ -330,13 +337,20 @@ async fn turns_near_images(
             (i, Some(a), None)
         });
     }
-    let mut per_image: Vec<(Option<Answer>, Option<String>)> = image_rows.iter().map(|_| (None, None)).collect();
+    let mut per_time: Vec<(Option<Answer>, Option<String>)> = times.iter().map(|_| (None, None)).collect();
     while let Some(done) = jobs.join_next().await {
         match done {
-            Ok((i, a, problem)) => per_image[i] = (a, problem),
+            Ok((i, a, problem)) => per_time[i] = (a, problem),
             Err(e) => tracing::error!("a ravel lookup task failed: {e}"),
         }
     }
+    let per_image: Vec<(Option<Answer>, Option<String>)> = image_rows
+        .iter()
+        .map(|row| {
+            let created = cell(row, "created");
+            times.iter().position(|t| *t == created).map(|i| per_time[i].clone()).unwrap_or((None, None))
+        })
+        .collect();
 
     // ravel's status for the whole request: the first failure, if any.
     let mut ravel_status = json!({
