@@ -3,6 +3,7 @@
 //!   GET  /health                           Syrinx, and whether each daemon answers
 //!   GET  /openapi.json                     this surface, described in OpenAPI 3.1
 //!   GET  /whoami                           who the caller is, as Syrinx sees it
+//!   ...  /me/...                           the four question routes below, for the caller's own stores
 //!   GET  /agents                           every agent, and which engines hold a store for it
 //!   GET  /agents/{id}                      one agent
 //!   POST /agents/{id}/{engine}/sparql      one SPARQL question to one of that agent's stores
@@ -512,20 +513,67 @@ async fn openapi() -> Response {
     ([(axum::http::header::CONTENT_TYPE, "application/json")], OPENAPI).into_response()
 }
 
+// ---------------------------------------------------------------------------
+// /me: the caller's own stores. The agent is the one the token proved, so
+// the request names no id at all. Each route is the /agents/{id} route of
+// the same name, with the id taken from the caller.
+// ---------------------------------------------------------------------------
+
+/// The caller's own id, or the 401 that asks for a token (RFC 6750: a
+/// request with no credentials gets the bare challenge).
+fn me(caller: &Caller) -> Result<String, Response> {
+    caller.agent.clone().ok_or_else(|| {
+        let mut r = err(
+            StatusCode::UNAUTHORIZED,
+            "/me means the caller's own stores, and this request did not say who is calling. Send \"Authorization: Bearer <token>\" (the token `git lex identity token` prints), or name the agent: /agents/{id}/...",
+        );
+        r.headers_mut().insert("www-authenticate", axum::http::HeaderValue::from_static("Bearer"));
+        r
+    })
+}
+
+async fn me_sparql_one(s: State<Shared>, Extension(caller): Extension<Caller>, Path(engine): Path<String>, headers: HeaderMap, body: String) -> Response {
+    match me(&caller) {
+        Ok(id) => sparql_one(s, Extension(caller), Path((id, engine)), headers, body).await,
+        Err(r) => r,
+    }
+}
+
+async fn me_sparql_federated(s: State<Shared>, Extension(caller): Extension<Caller>, headers: HeaderMap, body: String) -> Response {
+    match me(&caller) {
+        Ok(id) => sparql_federated(s, Extension(caller), Path(id), headers, body).await,
+        Err(r) => r,
+    }
+}
+
+async fn me_query_many(s: State<Shared>, Extension(caller): Extension<Caller>, body: Json<Value>) -> Response {
+    match me(&caller) {
+        Ok(id) => query_many(s, Extension(caller), Path(id), body).await,
+        Err(r) => r,
+    }
+}
+
+async fn me_turns_near_images(s: State<Shared>, Extension(caller): Extension<Caller>, q: Query<HashMap<String, String>>) -> Response {
+    match me(&caller) {
+        Ok(id) => turns_near_images(s, Extension(caller), Path(id), q).await,
+        Err(r) => r,
+    }
+}
+
 async fn needs_agent() -> Response {
     err(
         StatusCode::BAD_REQUEST,
-        "this request names no agent, and Syrinx has no default agent. Put the agent's id in the path: /agents/{id}/query. GET /agents lists them",
+        "this request names no agent, and Syrinx has no default agent. Ask about your own stores with /me/query or /me/sparql and a token, or put an agent's id in the path: /agents/{id}/query. GET /agents lists them",
     )
 }
 
 async fn not_found() -> Response {
-    err(StatusCode::NOT_FOUND, "no such route. GET /health, GET /openapi.json, GET /whoami, GET /agents, GET /agents/{id}, POST /agents/{id}/{engine}/sparql, POST /agents/{id}/query, POST /agents/{id}/sparql, GET /agents/{id}/turns-near-images")
+    err(StatusCode::NOT_FOUND, "no such route. GET /health, GET /openapi.json, GET /whoami, the same four question routes under /me, GET /agents, GET /agents/{id}, POST /agents/{id}/{engine}/sparql, POST /agents/{id}/query, POST /agents/{id}/sparql, GET /agents/{id}/turns-near-images")
 }
 
 /// Every route that answers a question, with its method. The OpenAPI
 /// description must list exactly these.
-const ROUTES: [(&str, &str); 9] = [
+const ROUTES: [(&str, &str); 13] = [
     ("get", "/health"),
     ("get", "/openapi.json"),
     ("get", "/whoami"),
@@ -535,6 +583,10 @@ const ROUTES: [(&str, &str); 9] = [
     ("post", "/agents/{id}/sparql"),
     ("get", "/agents/{id}/turns-near-images"),
     ("post", "/agents/{id}/{engine}/sparql"),
+    ("post", "/me/query"),
+    ("post", "/me/sparql"),
+    ("get", "/me/turns-near-images"),
+    ("post", "/me/{engine}/sparql"),
 ];
 
 /// Decides who is asking, once, for every route. No header: unidentified,
@@ -569,6 +621,10 @@ pub fn router(engines: Engines, identity: Identity) -> Router {
         .route(ROUTES[6].1, post(sparql_federated))
         .route(ROUTES[7].1, get(turns_near_images))
         .route(ROUTES[8].1, post(sparql_one))
+        .route(ROUTES[9].1, post(me_query_many))
+        .route(ROUTES[10].1, post(me_sparql_federated))
+        .route(ROUTES[11].1, get(me_turns_near_images))
+        .route(ROUTES[12].1, post(me_sparql_one))
         .route("/query", post(needs_agent).get(needs_agent))
         .route("/sparql", post(needs_agent).get(needs_agent))
         .fallback(not_found)

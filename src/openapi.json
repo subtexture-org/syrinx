@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Syrinx",
-    "version": "0.4.0",
+    "version": "0.5.0",
     "license": {
       "name": "Apache-2.0",
       "identifier": "Apache-2.0"
@@ -853,6 +853,581 @@
           }
         }
       }
+    },
+    "/me/query": {
+      "post": {
+        "operationId": "mySparqlPerEngine",
+        "summary": "For the caller's own stores: One SPARQL question per engine, answered together",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "queries"
+                ],
+                "properties": {
+                  "queries": {
+                    "type": "object",
+                    "properties": {
+                      "git-lex": {
+                        "type": "string"
+                      },
+                      "pan": {
+                        "type": "string"
+                      },
+                      "ravel": {
+                        "type": "string"
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "200 whenever the agent is known; read each answer's `status`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "agent": {
+                      "$ref": "#/components/schemas/Agent"
+                    },
+                    "answers": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Answer"
+                      }
+                    },
+                    "caller": {
+                      "$ref": "#/components/schemas/Caller"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The id is not 6 to 40 hex characters.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No daemon lists that agent.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The id matches more than one agent.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The agent was not found and a daemon was down, so it cannot be ruled out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NeedsToken"
+          }
+        },
+        "description": "The agent is the caller, proved by the token; the path names no id. Otherwise the same as `/agents/{id}/query`.",
+        "security": [
+          {
+            "agentToken": []
+          }
+        ]
+      }
+    },
+    "/me/sparql": {
+      "post": {
+        "operationId": "mySparqlFederated",
+        "summary": "For the caller's own stores: One SPARQL question with SERVICE blocks, one block per engine, joined by Syrinx (trial)",
+        "description": "The agent is the caller, proved by the token; the path names no id. Otherwise the same as `/agents/{id}/sparql`. SPARQL 1.1 Federated Query. The service names are the engines' ontology namespaces: `<https://repolex.ai/ontology/git-lex/>`, `<https://repolex.ai/ontology/pan/>`, `<https://repolex.ai/ontology/ravel/>`. Each block goes to that engine's store for the agent in the path. Rows found in one block are not passed into the next, so bound every block yourself.",
+        "externalDocs": {
+          "url": "https://www.w3.org/TR/sparql11-federated-query/"
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/sparql-query": {
+              "schema": {
+                "type": "string"
+              }
+            },
+            "text/plain": {
+              "schema": {
+                "type": "string"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "query"
+                ],
+                "properties": {
+                  "query": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The joined result, and one `sources` entry per block that was sent.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "agent": {
+                      "$ref": "#/components/schemas/Agent"
+                    },
+                    "status": {
+                      "type": "string"
+                    },
+                    "result": {
+                      "type": "object",
+                      "description": "W3C SPARQL 1.1 Query Results JSON.",
+                      "externalDocs": {
+                        "url": "https://www.w3.org/TR/sparql11-results-json/"
+                      }
+                    },
+                    "error": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "sources": {
+                      "type": "array",
+                      "items": {
+                        "allOf": [
+                          {
+                            "$ref": "#/components/schemas/Answer"
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "rows": {
+                                "type": "integer"
+                              },
+                              "ms": {
+                                "type": "integer"
+                              },
+                              "reused": {
+                                "type": "integer"
+                              },
+                              "sent": {
+                                "type": "string",
+                                "description": "The exact text sent to the engine."
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    },
+                    "caller": {
+                      "$ref": "#/components/schemas/Caller"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The text is not a SPARQL query, or an agent id error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No daemon lists that agent.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The id matches more than one agent.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The agent was not found and a daemon was down, so it cannot be ruled out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NeedsToken"
+          }
+        },
+        "security": [
+          {
+            "agentToken": []
+          }
+        ]
+      }
+    },
+    "/me/turns-near-images": {
+      "get": {
+        "operationId": "myTurnsNearImages",
+        "summary": "For the caller's own stores: Pan's most recently requested images, each with ravel's conversation turns from within N minutes",
+        "description": "The agent is the caller, proved by the token; the path names no id. Otherwise the same as `/agents/{id}/turns-near-images`. The moment is the image's `pan:renderRequestDate`. An image that does not carry that field is not listed, and no other date stands in for it.",
+        "parameters": [
+          {
+            "name": "minutes",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1440,
+              "default": 5
+            }
+          },
+          {
+            "name": "images",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 20
+            }
+          },
+          {
+            "name": "text_chars",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2000,
+              "default": 120
+            },
+            "description": "How much of each turn's text to return."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The images and their turns.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "agent": {
+                      "$ref": "#/components/schemas/Agent"
+                    },
+                    "note": {
+                      "type": "string"
+                    },
+                    "sources": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Answer"
+                      }
+                    },
+                    "images": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "image": {
+                            "type": "string"
+                          },
+                          "render_requested": {
+                            "type": "string"
+                          },
+                          "turn_count": {
+                            "type": [
+                              "integer",
+                              "null"
+                            ]
+                          },
+                          "turns": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "agent": {
+                                  "type": "string"
+                                },
+                                "engine": {
+                                  "type": "string"
+                                },
+                                "store": {
+                                  "type": "string"
+                                },
+                                "turn": {
+                                  "type": "string"
+                                },
+                                "timestamp": {
+                                  "type": "string"
+                                },
+                                "role": {
+                                  "type": "string"
+                                },
+                                "text": {
+                                  "type": "string"
+                                }
+                              }
+                            }
+                          },
+                          "more_turns_not_shown": {
+                            "type": "integer"
+                          },
+                          "agent": {
+                            "type": "string"
+                          },
+                          "engine": {
+                            "type": "string"
+                          },
+                          "store": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    },
+                    "minutes": {
+                      "type": "integer"
+                    },
+                    "question": {
+                      "type": "string"
+                    },
+                    "caller": {
+                      "$ref": "#/components/schemas/Caller"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The id is not 6 to 40 hex characters.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No daemon lists that agent.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The id matches more than one agent.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The agent was not found and a daemon was down, so it cannot be ruled out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NeedsToken"
+          }
+        },
+        "security": [
+          {
+            "agentToken": []
+          }
+        ]
+      }
+    },
+    "/me/{engine}/sparql": {
+      "post": {
+        "operationId": "mySparqlOneStore",
+        "summary": "For the caller's own stores: One SPARQL question to one of the agent's stores",
+        "description": "The agent is the caller, proved by the token; the path names no id. Otherwise the same as `/agents/{id}/{engine}/sparql`. The query is sent to that engine as written. Each engine has its own named graphs and vocabulary: ravel needs `GRAPH ?g { ... }`; git-lex current facts are in `GRAPH <https://repolex.ai/git-lex/NamedGraph/now>`.",
+        "parameters": [
+          {
+            "name": "engine",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "git-lex",
+                "pan",
+                "ravel"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/sparql-query": {
+              "schema": {
+                "type": "string"
+              }
+            },
+            "text/plain": {
+              "schema": {
+                "type": "string"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "query"
+                ],
+                "properties": {
+                  "query": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "`status` is `ok`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Answer"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`bad_query`: the engine rejected the SPARQL. Or an agent id error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Answer"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`denied`. Not enforced yet.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Answer"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`no_store`: that engine has no store for this agent. Or no such agent.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Answer"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The id matches more than one agent.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "`error`: the engine failed some other way.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Answer"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`engine_down`: that daemon did not answer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Answer"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NeedsToken"
+          }
+        },
+        "security": [
+          {
+            "agentToken": []
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -989,6 +1564,23 @@
     "responses": {
       "BadToken": {
         "description": "A token was sent and failed the check. The `WWW-Authenticate` header and the body say why.",
+        "headers": {
+          "WWW-Authenticate": {
+            "schema": {
+              "type": "string"
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "NeedsToken": {
+        "description": "No token was sent, so there is no caller whose stores to use. Or a token was sent and failed the check.",
         "headers": {
           "WWW-Authenticate": {
             "schema": {

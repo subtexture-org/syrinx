@@ -58,6 +58,18 @@ meets a key it does not know.
 - **A token that fails the check:** `401`, with the reason in the body and in
   `WWW-Authenticate`. A broken token is never treated as no token.
 
+With a token, an agent does not need to name itself. `/me` is the agent
+the token proved:
+
+```bash
+curl -X POST localhost:7405/me/sparql \
+  -H "Authorization: Bearer $(git lex identity token)" \
+  -H 'content-type: application/sparql-query' --data-binary @query.rq
+```
+
+In that query `SERVICE pan:` is the caller's own Pan store. `/me` with no
+token is `401`. `/agents/{id}/...` still names any agent's stores explicitly.
+
 Nothing else in a request says who is calling: not the id in the path, not a
 field in the body. The id in the path says whose store is being asked about.
 
@@ -84,6 +96,7 @@ is given against what the daemons list.
 | `GET` | `/health` | Syrinx's version, and whether each daemon answers |
 | `GET` | `/openapi.json` | These routes described in OpenAPI 3.1, for any standard client or viewer (Swagger UI, Redoc, code generators) |
 | `GET` | `/whoami` | Who the caller is, as Syrinx sees it, and the stores listed for them |
+| | `/me/...` | The four question routes below (`/me/{engine}/sparql`, `/me/query`, `/me/sparql`, `/me/turns-near-images`) for the caller's own stores. Needs a token |
 | `GET` | `/agents` | Every agent, and which engines hold a store for it |
 | `GET` | `/agents/{id}` | One agent |
 | `POST` | `/agents/{id}/{engine}/sparql` | One SPARQL question to one store. `{engine}` is `git-lex`, `pan` or `ravel` |
