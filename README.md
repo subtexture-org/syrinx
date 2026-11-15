@@ -180,11 +180,10 @@ PREFIX ravel: <https://repolex.ai/ontology/ravel/>
 PREFIX xsd:   <http://www.w3.org/2001/XMLSchema#>
 SELECT ?image ?turn WHERE {
   SERVICE pan: {
-    SELECT ?image ?created WHERE {
-      ?image pan:createdDate ?created .
-      FILTER(STRSTARTS(STR(?image), "https://repolex.ai/pan/Image/"))
-      FILTER(?created >= "2026-11-12")
-    } ORDER BY DESC(?created) LIMIT 20
+    SELECT ?image ?requested WHERE {
+      ?image a pan:Image ; pan:renderRequestDate ?requested .
+      FILTER(?requested >= "2026-11-12T00:00:00Z"^^xsd:dateTime)
+    } ORDER BY DESC(?requested) LIMIT 20
   }
   SERVICE ravel: {
     SELECT ?turn ?ts WHERE {
@@ -192,7 +191,7 @@ SELECT ?image ?turn WHERE {
       FILTER(?ts >= "2026-11-11T00:00:00Z"^^xsd:dateTime)
     }
   }
-  BIND(?ts - xsd:dateTime(?created) AS ?gap)
+  BIND(?ts - ?requested AS ?gap)
   FILTER(?gap >= "-PT5M"^^xsd:dayTimeDuration && ?gap <= "PT5M"^^xsd:dayTimeDuration)
 }
 ```
@@ -218,9 +217,12 @@ Things to know:
 - **Bound every block yourself.** Each block is sent as written. Rows found
   in one block are not passed into the next, so an unbounded block fetches
   everything in that store. Put a date `FILTER` or a `LIMIT` inside it.
-- **Pan dates are text.** Compare `pan:createdDate` as text inside the Pan
-  block, and cast it with `xsd:dateTime(...)` outside before comparing it
-  with a ravel time.
+- **Some Pan dates are still text.** `pan:renderRequestDate` and
+  `pan:mediaCreatedDate` are real dates (`xsd:dateTime`, since Pan 32da4e3,
+  2026-11-15): compare them with dates, as above. `pan:createdDate`,
+  `pan:updatedDate`, `pan:producedDate` and `pan:enrichmentCompleteDate` are
+  still plain text and Pan plans to type them too. A query that compares
+  one of those with a plain string will stop matching on that day.
 - **Never add a duration to a time.** `?t + "PT5M"^^xsd:dayTimeDuration`
   returns nothing for about half of all inputs, with no error, because of
   a fault in the SPARQL library all the engines share. Subtract instead:
