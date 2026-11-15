@@ -115,12 +115,17 @@ curl -X POST localhost:7405/agents/b5f080/ravel/sparql \
 
 ```json
 {
-  "agent": "b5f080", "engine": "ravel", "store": "b5f080", "status": "ok",
+  "caller": null,
+  "agent": { "id": "b5f080", "name": "m4xx", "genesis": "b5f080a1...", "stores": { ... }, "as_of": { ... } },
+  "engine": "ravel", "store": "b5f080", "status": "ok",
   "result": { "head": { "vars": ["n"] }, "results": { "bindings": [ ... ] } }
 }
 ```
 
-`result` is W3C SPARQL results JSON, as the engine returned it. `status` is
+At the top level of every response `agent` is the agent's full record and
+`caller` is who asked. Inside per-engine answers and `sources`, `agent` is the
+short id, as a label. `result` is W3C SPARQL results JSON, as the engine
+returned it. `status` is
 one of:
 
 | `status` | Meaning | HTTP code on this route |

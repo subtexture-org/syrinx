@@ -227,7 +227,11 @@ async fn sparql_one(
         Err(r) => return r,
     };
     let answer = ask(&engines, &dir, &caller, &agent, engine, &query).await;
-    (answer.http_status(), Json(answer)).into_response()
+    // One shape on every route: at the top level `agent` is the full record.
+    // Inside per-engine answers and sources it stays the short id, as a label.
+    let mut body = json!(answer);
+    body["agent"] = json!(agent);
+    (answer.http_status(), Json(body)).into_response()
 }
 
 /// One SPARQL question with SERVICE blocks. See federate.rs.
