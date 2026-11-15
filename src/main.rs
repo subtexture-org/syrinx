@@ -48,6 +48,10 @@ enum Commands {
         /// Address to listen on
         #[arg(long, default_value = "127.0.0.1")]
         bind: String,
+        /// The list of agents' public keys that git-lex keeps (a JSON Web Key Set).
+        /// Default: ~/.lex/identity/jwks.json
+        #[arg(long, env = "SYRINX_IDENTITY_KEYS")]
+        identity_keys: Option<std::path::PathBuf>,
         #[command(flatten)]
         daemons: Daemons,
     },
@@ -67,7 +71,12 @@ fn main() -> anyhow::Result<()> {
 
     let rt = tokio::runtime::Runtime::new()?;
     match Cli::parse().command {
-        Commands::Serve { port, bind, daemons } => rt.block_on(serve::serve(&bind, port, daemons.engines()?)),
+        Commands::Serve { port, bind, identity_keys, daemons } => {
+            let keys = identity_keys.unwrap_or_else(|| {
+                std::path::PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".lex/identity/jwks.json")
+            });
+            rt.block_on(serve::serve(&bind, port, daemons.engines()?, access::Identity::new(keys)))
+        }
         Commands::Agents { daemons } => rt.block_on(async {
             let dir = directory::Directory::load(&daemons.engines()?).await;
             for state in dir.engines.values() {

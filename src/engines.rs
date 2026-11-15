@@ -150,7 +150,7 @@ impl Engines {
     /// Run one SPARQL question on one store. `store_id` is the id that
     /// daemon listed. Returns W3C SPARQL results JSON for SELECT and ASK;
     /// a CONSTRUCT comes back as `{"ntriples": "..."}`.
-    pub async fn sparql(&self, e: Engine, store_id: &str, query: &str) -> Result<Value, EngineError> {
+    pub async fn sparql(&self, e: Engine, store_id: &str, query: &str, authorization: Option<&str>) -> Result<Value, EngineError> {
         let base = self.base(e);
         let req = match e {
             Engine::GitLex => self
@@ -170,6 +170,12 @@ impl Engines {
                 .http
                 .post(format!("{base}/souls/{store_id}/query"))
                 .json(&json!({ "query": query })),
+        };
+        // The caller's own proof of identity goes on unchanged, so the
+        // daemon can check who is asking for itself.
+        let req = match authorization {
+            Some(a) => req.header("authorization", a),
+            None => req,
         };
         let resp = req.send().await.map_err(|err| down(e, &err))?;
         let status = resp.status();

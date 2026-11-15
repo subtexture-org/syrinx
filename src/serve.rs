@@ -2,6 +2,7 @@
 //!
 //!   GET  /health                           Syrinx, and whether each daemon answers
 //!   GET  /openapi.json                     this surface, described in OpenAPI 3.1
+//!   GET  /whoami                           who the caller is, as Syrinx sees it
 //!   GET  /agents                           every agent, and which engines hold a store for it
 //!   GET  /agents/{id}                      one agent
 //!   POST /agents/{id}/{engine}/sparql      one SPARQL question to one of that agent's stores
@@ -19,12 +20,15 @@
 //!     the answer. It does not fail the engines that did answer.
 //!   - Every read of a store goes through `ask`, and `ask` calls
 //!     `access::allow` first.
+//!   - Who is asking is decided once, in `gate`, from the Authorization
+//!     header (see access.rs). Every answer names its caller, or says null.
 
-use crate::access::{self, Caller};
+use crate::access::{self, Caller, Identity};
 use crate::directory::{Agent, Directory, ResolveError};
 use crate::engines::{Engine, EngineError, Engines};
 use crate::federate;
-use axum::extract::{Path, Query, State};
+use axum::extract::{Extension, Path, Query, Request, State};
+use axum::middleware::{self, Next};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
@@ -46,6 +50,8 @@ fn err(status: StatusCode, msg: impl Into<String>) -> Response {
 /// One engine's answer about one agent.
 #[derive(Clone, Serialize)]
 pub(crate) struct Answer {
+    /// Who asked: `{"agent": "<full id>"}` when a token proved it, else null.
+    caller: Value,
     pub(crate) agent: String,
     pub(crate) engine: Engine,
     /// The store id as that engine spells it; null when the engine has none for this agent.
@@ -77,13 +83,14 @@ impl Answer {
 
     /// The label and status without the rows.
     pub(crate) fn summary(&self) -> Value {
-        json!({ "agent": self.agent, "engine": self.engine, "store": self.store, "as_of": self.as_of, "status": self.status, "error": self.error })
+        json!({ "caller": self.caller, "agent": self.agent, "engine": self.engine, "store": self.store, "as_of": self.as_of, "status": self.status, "error": self.error })
     }
 }
 
 /// The only way Syrinx reads an agent's store.
 pub(crate) async fn ask(engines: &Engines, dir: &Directory, caller: &Caller, agent: &Agent, engine: Engine, query: &str) -> Answer {
     let mut a = Answer {
+        caller: caller.json(),
         agent: agent.id.clone(),
         engine,
         store: agent.stores.get(&engine).cloned(),
@@ -110,7 +117,7 @@ pub(crate) async fn ask(engines: &Engines, dir: &Directory, caller: &Caller, age
         }
         return a;
     };
-    match engines.sparql(engine, &store, query).await {
+    match engines.sparql(engine, &store, query, caller.authorization.as_deref()).await {
         Ok(v) => a.result = Some(v),
         Err(EngineError::Down(m)) => (a.status, a.error) = ("engine_down", Some(m)),
         Err(EngineError::NoStore(m)) => (a.status, a.error) = ("no_store", Some(m)),
@@ -147,14 +154,28 @@ async fn find(engines: &Engines, id: &str) -> Result<(Directory, Agent), Respons
     Ok((dir, agent))
 }
 
-async fn health(State(engines): State<Shared>) -> Json<Value> {
+async fn health(State(engines): State<Shared>, Extension(identity): Extension<Arc<Identity>>) -> Json<Value> {
     let dir = Directory::load(&engines).await;
     Json(json!({
         "ok": true,
         "version": env!("CARGO_PKG_VERSION"),
+        "identity": identity.status(),
         "agents": dir.listed().len(),
         "engines": dir.engines,
     }))
+}
+
+/// Who the caller is, as Syrinx sees it, and the stores listed for them.
+async fn whoami(State(engines): State<Shared>, Extension(caller): Extension<Caller>) -> Json<Value> {
+    let Some(id) = &caller.agent else {
+        return Json(json!({
+            "caller": null,
+            "note": "no Authorization header was sent, so the caller is unidentified. An agent sends \"Authorization: Bearer <token>\", where the token is what `git lex identity token` prints",
+        }));
+    };
+    let dir = Directory::load(&engines).await;
+    let agent = dir.resolve(id).ok().cloned();
+    Json(json!({ "caller": caller.json(), "agent": agent }))
 }
 
 async fn agents(State(engines): State<Shared>) -> Json<Value> {
@@ -188,6 +209,7 @@ fn query_text(headers: &HeaderMap, body: &str) -> Result<String, Response> {
 
 async fn sparql_one(
     State(engines): State<Shared>,
+    Extension(caller): Extension<Caller>,
     Path((id, engine)): Path<(String, String)>,
     headers: HeaderMap,
     body: String,
@@ -203,12 +225,18 @@ async fn sparql_one(
         Ok(x) => x,
         Err(r) => return r,
     };
-    let answer = ask(&engines, &dir, &Caller::default(), &agent, engine, &query).await;
+    let answer = ask(&engines, &dir, &caller, &agent, engine, &query).await;
     (answer.http_status(), Json(answer)).into_response()
 }
 
 /// One SPARQL question with SERVICE blocks. See federate.rs.
-async fn sparql_federated(State(engines): State<Shared>, Path(id): Path<String>, headers: HeaderMap, body: String) -> Response {
+async fn sparql_federated(
+    State(engines): State<Shared>,
+    Extension(caller): Extension<Caller>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    body: String,
+) -> Response {
     let query = match query_text(&headers, &body) {
         Ok(q) => q,
         Err(r) => return r,
@@ -218,8 +246,8 @@ async fn sparql_federated(State(engines): State<Shared>, Path(id): Path<String>,
         Err(r) => return r,
     };
     let rt = tokio::runtime::Handle::current();
-    let (e2, a2) = (Arc::clone(&engines), agent.clone());
-    let ran = tokio::task::spawn_blocking(move || federate::run(e2, Arc::new(dir), a2, Caller::default(), rt, &query)).await;
+    let (e2, a2, c2) = (Arc::clone(&engines), agent.clone(), caller.clone());
+    let ran = tokio::task::spawn_blocking(move || federate::run(e2, Arc::new(dir), a2, c2, rt, &query)).await;
     match ran {
         Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, format!("the query stopped unexpectedly: {e}")),
         Ok(federate::Outcome::BadQuery(why)) => err(StatusCode::BAD_REQUEST, format!("not a SPARQL query: {why}")),
@@ -231,6 +259,7 @@ async fn sparql_federated(State(engines): State<Shared>, Path(id): Path<String>,
             (
                 status,
                 Json(json!({
+                    "caller": caller.json(),
                     "agent": agent,
                     "status": if error.is_some() { "error" } else { "ok" },
                     "error": error,
@@ -244,7 +273,12 @@ async fn sparql_federated(State(engines): State<Shared>, Path(id): Path<String>,
     }
 }
 
-async fn query_many(State(engines): State<Shared>, Path(id): Path<String>, Json(body): Json<Value>) -> Response {
+async fn query_many(
+    State(engines): State<Shared>,
+    Extension(caller): Extension<Caller>,
+    Path(id): Path<String>,
+    Json(body): Json<Value>,
+) -> Response {
     let Some(queries) = body.get("queries").and_then(Value::as_object).filter(|m| !m.is_empty()) else {
         return err(
             StatusCode::BAD_REQUEST,
@@ -265,13 +299,12 @@ async fn query_many(State(engines): State<Shared>, Path(id): Path<String>, Json(
         Ok(x) => x,
         Err(r) => return r,
     };
-    let caller = Caller::default();
     let mut answers = Vec::new();
     // Three local daemons at most; asked one after another keeps this simple.
     for (engine, q) in &wanted {
         answers.push(ask(&engines, &dir, &caller, &agent, *engine, q).await);
     }
-    Json(json!({ "agent": agent, "answers": answers })).into_response()
+    Json(json!({ "caller": caller.json(), "agent": agent, "answers": answers })).into_response()
 }
 
 // ---------------------------------------------------------------------------
@@ -344,6 +377,7 @@ fn param<T: std::str::FromStr>(q: &HashMap<String, String>, name: &str, default:
 
 async fn turns_near_images(
     State(engines): State<Shared>,
+    Extension(caller): Extension<Caller>,
     Path(id): Path<String>,
     Query(q): Query<HashMap<String, String>>,
 ) -> Response {
@@ -363,7 +397,6 @@ async fn turns_near_images(
         Err(r) => return r,
     };
     let dir = Arc::new(dir);
-    let caller = Caller::default();
 
     let pan = ask(&engines, &dir, &caller, &agent, Engine::Pan, &pan_newest_images(images)).await;
     let pan_store = pan.store.clone();
@@ -460,6 +493,7 @@ async fn turns_near_images(
 
     Json(json!({
         "question": "turns-near-images",
+        "caller": caller.json(),
         "agent": agent,
         "minutes": minutes,
         "note": "render_requested is pan:renderRequestDate. Images that do not carry it are not listed",
@@ -486,14 +520,15 @@ async fn needs_agent() -> Response {
 }
 
 async fn not_found() -> Response {
-    err(StatusCode::NOT_FOUND, "no such route. GET /health, GET /openapi.json, GET /agents, GET /agents/{id}, POST /agents/{id}/{engine}/sparql, POST /agents/{id}/query, POST /agents/{id}/sparql, GET /agents/{id}/turns-near-images")
+    err(StatusCode::NOT_FOUND, "no such route. GET /health, GET /openapi.json, GET /whoami, GET /agents, GET /agents/{id}, POST /agents/{id}/{engine}/sparql, POST /agents/{id}/query, POST /agents/{id}/sparql, GET /agents/{id}/turns-near-images")
 }
 
 /// Every route that answers a question, with its method. The OpenAPI
 /// description must list exactly these.
-const ROUTES: [(&str, &str); 8] = [
+const ROUTES: [(&str, &str); 9] = [
     ("get", "/health"),
     ("get", "/openapi.json"),
+    ("get", "/whoami"),
     ("get", "/agents"),
     ("get", "/agents/{id}"),
     ("post", "/agents/{id}/query"),
@@ -502,23 +537,47 @@ const ROUTES: [(&str, &str); 8] = [
     ("post", "/agents/{id}/{engine}/sparql"),
 ];
 
-pub fn router(engines: Engines) -> Router {
+/// Decides who is asking, once, for every route. No header: unidentified,
+/// and the request goes on. A header that fails the check: 401 (RFC 6750).
+async fn gate(Extension(identity): Extension<Arc<Identity>>, mut req: Request, next: Next) -> Response {
+    let header = req.headers().get("authorization").map(|v| v.to_str().unwrap_or("").to_string());
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    match identity.caller(header.as_deref(), now) {
+        Ok(caller) => {
+            req.extensions_mut().insert(caller);
+            next.run(req).await
+        }
+        Err(why) => {
+            let mut r = err(StatusCode::UNAUTHORIZED, format!("the token sent with this request was refused: {why}. Send no Authorization header to ask without being identified"));
+            let challenge = format!("Bearer error=\"invalid_token\", error_description=\"{}\"", why.replace(['"', '\\'], "'"));
+            if let Ok(v) = challenge.parse() {
+                r.headers_mut().insert("www-authenticate", v);
+            }
+            r
+        }
+    }
+}
+
+pub fn router(engines: Engines, identity: Identity) -> Router {
     Router::new()
         .route(ROUTES[0].1, get(health))
         .route(ROUTES[1].1, get(openapi))
-        .route(ROUTES[2].1, get(agents))
-        .route(ROUTES[3].1, get(agent))
-        .route(ROUTES[4].1, post(query_many))
-        .route(ROUTES[5].1, post(sparql_federated))
-        .route(ROUTES[6].1, get(turns_near_images))
-        .route(ROUTES[7].1, post(sparql_one))
+        .route(ROUTES[2].1, get(whoami))
+        .route(ROUTES[3].1, get(agents))
+        .route(ROUTES[4].1, get(agent))
+        .route(ROUTES[5].1, post(query_many))
+        .route(ROUTES[6].1, post(sparql_federated))
+        .route(ROUTES[7].1, get(turns_near_images))
+        .route(ROUTES[8].1, post(sparql_one))
         .route("/query", post(needs_agent).get(needs_agent))
         .route("/sparql", post(needs_agent).get(needs_agent))
         .fallback(not_found)
         .with_state(Arc::new(engines))
+        .layer(middleware::from_fn(gate))
+        .layer(Extension(Arc::new(identity)))
 }
 
-pub async fn serve(bind: &str, port: u16, engines: Engines) -> anyhow::Result<()> {
+pub async fn serve(bind: &str, port: u16, engines: Engines, identity: Identity) -> anyhow::Result<()> {
     let addr = format!("{bind}:{port}");
     let listener = tokio::net::TcpListener::bind(&addr).await?;
     tracing::info!(
@@ -527,7 +586,7 @@ pub async fn serve(bind: &str, port: u16, engines: Engines) -> anyhow::Result<()
         engines.base(Engine::Pan),
         engines.base(Engine::Ravel)
     );
-    axum::serve(listener, router(engines))
+    axum::serve(listener, router(engines, identity))
         .with_graceful_shutdown(async {
             let _ = tokio::signal::ctrl_c().await;
             tracing::info!("shutting down");

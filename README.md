@@ -15,6 +15,8 @@ one agent across all three.
   A missing, malformed, unknown or ambiguous id is an error.
 - **Every answer is labelled** with the agent, the engine and the store it
   came from. Two agents' data never share an answer.
+- **Every answer names its caller**, when the caller proved who it is, and
+  says `null` when it did not. See [Who is asking](#who-is-asking).
 - **An engine that is down or has no store for the agent is reported in the
   answer.** It does not fail the engines that did answer.
 - **Depends on no engine's code.** It talks to the daemons over HTTP only.
@@ -35,6 +37,39 @@ cargo build --release
 | `--pand` | `SYRINX_PAND` | `http://127.0.0.1:7401` |
 | `--raveld` | `SYRINX_RAVELD` | `http://127.0.0.1:7881` |
 | `--timeout` | | `30` seconds per question to one daemon |
+| `--identity-keys` | `SYRINX_IDENTITY_KEYS` | `~/.lex/identity/jwks.json` |
+
+## Who is asking
+
+An agent proves who it is with the token git-lex gives it, sent in the
+standard header:
+
+```bash
+curl -H "Authorization: Bearer $(git lex identity token)" localhost:7405/whoami
+```
+
+The token is a JSON Web Token the agent signs with its own Ed25519 key.
+Syrinx checks it against the list of agents' public keys that git-lex keeps
+on the machine (`~/.lex/identity/jwks.json`), and re-reads that file when it
+meets a key it does not know.
+
+- **No header:** the request is answered, and `caller` in the answer is `null`.
+- **A valid token:** `caller` is `{"agent": "<the agent's full id>"}`.
+- **A token that fails the check:** `401`, with the reason in the body and in
+  `WWW-Authenticate`. A broken token is never treated as no token.
+
+Nothing else in a request says who is calling: not the id in the path, not a
+field in the body. The id in the path says whose store is being asked about.
+
+Syrinx refuses nothing on the strength of who is asking yet. It identifies
+the caller, shows it in every answer, and passes the header on unchanged to
+gitlexd, pand and raveld so each can check it for itself.
+
+What is checked, in order: the signature type is Ed25519 and is not taken
+from the token; the token's key id selects one listed key; the signature
+verifies with that key; the token's subject is the agent that key is listed
+for; the token is not dated in the future, has not expired, and lasts no
+more than 24 hours; and it is addressed to `subtexture`.
 
 ## Agent ids
 
@@ -48,6 +83,7 @@ is given against what the daemons list.
 |---|---|---|
 | `GET` | `/health` | Syrinx's version, and whether each daemon answers |
 | `GET` | `/openapi.json` | These routes described in OpenAPI 3.1, for any standard client or viewer (Swagger UI, Redoc, code generators) |
+| `GET` | `/whoami` | Who the caller is, as Syrinx sees it, and the stores listed for them |
 | `GET` | `/agents` | Every agent, and which engines hold a store for it |
 | `GET` | `/agents/{id}` | One agent |
 | `POST` | `/agents/{id}/{engine}/sparql` | One SPARQL question to one store. `{engine}` is `git-lex`, `pan` or `ravel` |

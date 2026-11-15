@@ -2,12 +2,12 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Syrinx",
-    "version": "0.3.0",
+    "version": "0.4.0",
     "license": {
       "name": "Apache-2.0",
       "identifier": "Apache-2.0"
     },
-    "description": "One address for the Subtexture stack. Read-only. Asks gitlexd, pand and raveld about one agent and returns the answers, each labelled with the agent, the engine and the store it came from. Keeps no data. Every request names its agent in the path; there is no default agent."
+    "description": "One address for the Subtexture stack. Read-only. Asks gitlexd, pand and raveld about one agent and returns the answers, each labelled with the agent, the engine and the store it came from. Keeps no data. Every request names its agent in the path; there is no default agent. An agent may prove who it is with `Authorization: Bearer <token>`, the token `git lex identity token` prints. With no header the request is answered and `caller` is null. A token that fails the check is refused with 401."
   },
   "servers": [
     {
@@ -64,11 +64,31 @@
                           }
                         }
                       }
+                    },
+                    "identity": {
+                      "type": "object",
+                      "properties": {
+                        "keys_file": {
+                          "type": "string"
+                        },
+                        "agents_with_a_key": {
+                          "type": "integer"
+                        },
+                        "error": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      }
                     }
                   }
                 }
               }
             }
+          },
+          "401": {
+            "$ref": "#/components/responses/BadToken"
           }
         }
       }
@@ -95,6 +115,9 @@
                 }
               }
             }
+          },
+          "401": {
+            "$ref": "#/components/responses/BadToken"
           }
         }
       }
@@ -173,6 +196,9 @@
                 }
               }
             }
+          },
+          "401": {
+            "$ref": "#/components/responses/BadToken"
           }
         }
       }
@@ -305,6 +331,9 @@
                 }
               }
             }
+          },
+          "401": {
+            "$ref": "#/components/responses/BadToken"
           }
         }
       }
@@ -371,6 +400,9 @@
                       "items": {
                         "$ref": "#/components/schemas/Answer"
                       }
+                    },
+                    "caller": {
+                      "$ref": "#/components/schemas/Caller"
                     }
                   }
                 }
@@ -416,6 +448,9 @@
                 }
               }
             }
+          },
+          "401": {
+            "$ref": "#/components/responses/BadToken"
           }
         }
       }
@@ -522,6 +557,9 @@
                           }
                         ]
                       }
+                    },
+                    "caller": {
+                      "$ref": "#/components/schemas/Caller"
                     }
                   }
                 }
@@ -567,6 +605,9 @@
                 }
               }
             }
+          },
+          "401": {
+            "$ref": "#/components/responses/BadToken"
           }
         }
       }
@@ -705,6 +746,9 @@
                     },
                     "question": {
                       "type": "string"
+                    },
+                    "caller": {
+                      "$ref": "#/components/schemas/Caller"
                     }
                   }
                 }
@@ -750,6 +794,9 @@
                 }
               }
             }
+          },
+          "401": {
+            "$ref": "#/components/responses/BadToken"
           }
         }
       }
@@ -761,6 +808,48 @@
         "responses": {
           "200": {
             "description": "OpenAPI 3.1 JSON."
+          },
+          "401": {
+            "$ref": "#/components/responses/BadToken"
+          }
+        }
+      }
+    },
+    "/whoami": {
+      "get": {
+        "operationId": "whoami",
+        "summary": "Who the caller is, as Syrinx sees it, and the stores listed for them",
+        "responses": {
+          "200": {
+            "description": "`caller` is null when no token was sent.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "caller": {
+                      "$ref": "#/components/schemas/Caller"
+                    },
+                    "agent": {
+                      "oneOf": [
+                        {
+                          "$ref": "#/components/schemas/Agent"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "note": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/BadToken"
           }
         }
       }
@@ -869,9 +958,58 @@
               "string",
               "null"
             ]
+          },
+          "caller": {
+            "$ref": "#/components/schemas/Caller"
+          }
+        }
+      },
+      "Caller": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "description": "Who asked. Null when no token was sent.",
+        "properties": {
+          "agent": {
+            "type": "string",
+            "description": "The agent's full 40-character id."
+          }
+        }
+      }
+    },
+    "securitySchemes": {
+      "agentToken": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "description": "A JSON Web Token the agent signs with its own Ed25519 key (git-lex). Checked against the host's key list, ~/.lex/identity/jwks.json."
+      }
+    },
+    "responses": {
+      "BadToken": {
+        "description": "A token was sent and failed the check. The `WWW-Authenticate` header and the body say why.",
+        "headers": {
+          "WWW-Authenticate": {
+            "schema": {
+              "type": "string"
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
           }
         }
       }
     }
-  }
+  },
+  "security": [
+    {},
+    {
+      "agentToken": []
+    }
+  ]
 }

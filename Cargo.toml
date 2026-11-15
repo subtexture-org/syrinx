@@ -1,6 +1,6 @@
 [package]
 name = "syrinx"
-version = "0.3.0"
+version = "0.4.0"
 edition = "2021"
 description = "Syrinx — one address for the subtexture stack. Read-only. Asks gitlexd, pand and raveld about one agent and returns the answers, each labelled with the store it came from. Keeps no data."
 license = "Apache-2.0"
@@ -11,6 +11,9 @@ repository = "https://github.com/repolex-ai/syrinx"
 [dependencies]
 anyhow = "1"
 axum = "0.8"
+# Checking an agent's signed token (RFC 7519, Ed25519). See src/access.rs.
+base64 = "0.22"
+ed25519-dalek = "2"
 chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
 clap = { version = "4", features = ["derive", "env"] }
 oxiri = "0.2"
