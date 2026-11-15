@@ -217,12 +217,12 @@ Things to know:
 - **Bound every block yourself.** Each block is sent as written. Rows found
   in one block are not passed into the next, so an unbounded block fetches
   everything in that store. Put a date `FILTER` or a `LIMIT` inside it.
-- **Some Pan dates are still text.** `pan:renderRequestDate` and
-  `pan:mediaCreatedDate` are real dates (`xsd:dateTime`, since Pan 32da4e3,
-  2026-11-15): compare them with dates, as above. `pan:createdDate`,
-  `pan:updatedDate`, `pan:producedDate` and `pan:enrichmentCompleteDate` are
-  still plain text and Pan plans to type them too. A query that compares
-  one of those with a plain string will stop matching on that day.
+- **Pan's dates are real dates.** All six (`pan:renderRequestDate`,
+  `pan:mediaCreatedDate`, `pan:createdDate`, `pan:updatedDate`,
+  `pan:producedDate`, `pan:enrichmentCompleteDate`) are `xsd:dateTime`
+  (Pan a29e2af, 2026-11-15). Compare them with
+  `"2026-11-12T00:00:00Z"^^xsd:dateTime`. A comparison against a plain
+  string matches nothing.
 - **Never add a duration to a time.** `?t + "PT5M"^^xsd:dayTimeDuration`
   returns nothing for about half of all inputs, with no error, because of
   a fault in the SPARQL library all the engines share. Subtract instead:
