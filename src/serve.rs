@@ -1,6 +1,7 @@
 //! Syrinx's HTTP surface. Every route is a read.
 //!
 //!   GET  /health                           Syrinx, and whether each daemon answers
+//!   GET  /openapi.json                     this surface, described in OpenAPI 3.1
 //!   GET  /agents                           every agent, and which engines hold a store for it
 //!   GET  /agents/{id}                      one agent
 //!   POST /agents/{id}/{engine}/sparql      one SPARQL question to one of that agent's stores
@@ -468,6 +469,15 @@ async fn turns_near_images(
     .into_response()
 }
 
+/// The routes below, described in OpenAPI 3.1 so any standard client or
+/// viewer can read them. Hand-written in `openapi.json`; a test holds it to
+/// the router.
+const OPENAPI: &str = include_str!("openapi.json");
+
+async fn openapi() -> Response {
+    ([(axum::http::header::CONTENT_TYPE, "application/json")], OPENAPI).into_response()
+}
+
 async fn needs_agent() -> Response {
     err(
         StatusCode::BAD_REQUEST,
@@ -476,18 +486,32 @@ async fn needs_agent() -> Response {
 }
 
 async fn not_found() -> Response {
-    err(StatusCode::NOT_FOUND, "no such route. GET /health, GET /agents, GET /agents/{id}, POST /agents/{id}/{engine}/sparql, POST /agents/{id}/query, POST /agents/{id}/sparql, GET /agents/{id}/turns-near-images")
+    err(StatusCode::NOT_FOUND, "no such route. GET /health, GET /openapi.json, GET /agents, GET /agents/{id}, POST /agents/{id}/{engine}/sparql, POST /agents/{id}/query, POST /agents/{id}/sparql, GET /agents/{id}/turns-near-images")
 }
+
+/// Every route that answers a question, with its method. The OpenAPI
+/// description must list exactly these.
+const ROUTES: [(&str, &str); 8] = [
+    ("get", "/health"),
+    ("get", "/openapi.json"),
+    ("get", "/agents"),
+    ("get", "/agents/{id}"),
+    ("post", "/agents/{id}/query"),
+    ("post", "/agents/{id}/sparql"),
+    ("get", "/agents/{id}/turns-near-images"),
+    ("post", "/agents/{id}/{engine}/sparql"),
+];
 
 pub fn router(engines: Engines) -> Router {
     Router::new()
-        .route("/health", get(health))
-        .route("/agents", get(agents))
-        .route("/agents/{id}", get(agent))
-        .route("/agents/{id}/query", post(query_many))
-        .route("/agents/{id}/sparql", post(sparql_federated))
-        .route("/agents/{id}/turns-near-images", get(turns_near_images))
-        .route("/agents/{id}/{engine}/sparql", post(sparql_one))
+        .route(ROUTES[0].1, get(health))
+        .route(ROUTES[1].1, get(openapi))
+        .route(ROUTES[2].1, get(agents))
+        .route(ROUTES[3].1, get(agent))
+        .route(ROUTES[4].1, post(query_many))
+        .route(ROUTES[5].1, post(sparql_federated))
+        .route(ROUTES[6].1, get(turns_near_images))
+        .route(ROUTES[7].1, post(sparql_one))
         .route("/query", post(needs_agent).get(needs_agent))
         .route("/sparql", post(needs_agent).get(needs_agent))
         .fallback(not_found)
@@ -515,6 +539,22 @@ pub async fn serve(bind: &str, port: u16, engines: Engines) -> anyhow::Result<()
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_openapi_description_lists_exactly_the_routes() {
+        let spec: Value = serde_json::from_str(OPENAPI).unwrap();
+        assert_eq!(spec["info"]["version"], env!("CARGO_PKG_VERSION"));
+        let mut described: Vec<(String, String)> = Vec::new();
+        for (path, methods) in spec["paths"].as_object().unwrap() {
+            for method in methods.as_object().unwrap().keys() {
+                described.push((method.clone(), path.clone()));
+            }
+        }
+        let mut routed: Vec<(String, String)> = ROUTES.iter().map(|(m, p)| (m.to_string(), p.to_string())).collect();
+        described.sort();
+        routed.sort();
+        assert_eq!(described, routed);
+    }
 
     #[test]
     fn the_window_is_sent_to_ravel_in_utc() {

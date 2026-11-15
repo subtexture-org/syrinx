@@ -47,6 +47,7 @@ is given against what the daemons list.
 | Method | Route | What it does |
 |---|---|---|
 | `GET` | `/health` | Syrinx's version, and whether each daemon answers |
+| `GET` | `/openapi.json` | These routes described in OpenAPI 3.1, for any standard client or viewer (Swagger UI, Redoc, code generators) |
 | `GET` | `/agents` | Every agent, and which engines hold a store for it |
 | `GET` | `/agents/{id}` | One agent |
 | `POST` | `/agents/{id}/{engine}/sparql` | One SPARQL question to one store. `{engine}` is `git-lex`, `pan` or `ravel` |
