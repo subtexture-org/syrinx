@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Syrinx",
-    "version": "0.5.1",
+    "version": "0.6.0",
     "license": {
       "name": "Apache-2.0",
       "identifier": "Apache-2.0"
@@ -89,6 +89,9 @@
           },
           "401": {
             "$ref": "#/components/responses/BadToken"
+          },
+          "403": {
+            "$ref": "#/components/responses/OutOfScope"
           }
         }
       }
@@ -118,6 +121,9 @@
           },
           "401": {
             "$ref": "#/components/responses/BadToken"
+          },
+          "403": {
+            "$ref": "#/components/responses/OutOfScope"
           }
         }
       }
@@ -199,6 +205,9 @@
           },
           "401": {
             "$ref": "#/components/responses/BadToken"
+          },
+          "403": {
+            "$ref": "#/components/responses/OutOfScope"
           }
         }
       }
@@ -283,7 +292,7 @@
             }
           },
           "403": {
-            "description": "`denied`. Not enforced yet.",
+            "description": "`denied`. Not enforced yet. Also returned on every route when a service's token carries a grant without the scope word syrinx:read (WWW-Authenticate: Bearer error=\"insufficient_scope\").",
             "content": {
               "application/json": {
                 "schema": {
@@ -451,6 +460,9 @@
           },
           "401": {
             "$ref": "#/components/responses/BadToken"
+          },
+          "403": {
+            "$ref": "#/components/responses/OutOfScope"
           }
         }
       }
@@ -608,6 +620,9 @@
           },
           "401": {
             "$ref": "#/components/responses/BadToken"
+          },
+          "403": {
+            "$ref": "#/components/responses/OutOfScope"
           }
         }
       }
@@ -797,6 +812,9 @@
           },
           "401": {
             "$ref": "#/components/responses/BadToken"
+          },
+          "403": {
+            "$ref": "#/components/responses/OutOfScope"
           }
         }
       }
@@ -811,6 +829,9 @@
           },
           "401": {
             "$ref": "#/components/responses/BadToken"
+          },
+          "403": {
+            "$ref": "#/components/responses/OutOfScope"
           }
         }
       }
@@ -850,6 +871,9 @@
           },
           "401": {
             "$ref": "#/components/responses/BadToken"
+          },
+          "403": {
+            "$ref": "#/components/responses/OutOfScope"
           }
         }
       }
@@ -1545,11 +1569,22 @@
           "object",
           "null"
         ],
-        "description": "Who asked. Null when no token was sent.",
+        "description": "Who asked. Null when no token was sent. Two values: who the request is for, and which service is acting for them, if any.",
+        "required": [
+          "agent",
+          "actor"
+        ],
         "properties": {
           "agent": {
             "type": "string",
-            "description": "The agent's full 40-character id."
+            "description": "The full 40-character id of the agent or person the request is for (the token's sub)."
+          },
+          "actor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The name of the service acting for them, when the token was a service's token carrying a grant. Null when they are acting for themselves."
           }
         }
       },
@@ -1575,7 +1610,7 @@
         "type": "http",
         "scheme": "bearer",
         "bearerFormat": "JWT",
-        "description": "A JSON Web Token the agent signs with its own Ed25519 key (git-lex). Checked against the host's key list, ~/.lex/identity/jwks.json."
+        "description": "A JSON Web Token (git-lex). Either an identity's own token, signed with its own Ed25519 key and checked against the host's key list, ~/.lex/identity/jwks.json; or a service's token, signed with the service's key and carrying the grant that the one it acts for signed, checked against the key list and ~/.lex/identity/grants.json. A service's grant must carry the scope word syrinx:read."
       }
     },
     "responses": {
@@ -1605,6 +1640,16 @@
             }
           }
         },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "OutOfScope": {
+        "description": "The token is a service's token and its grant does not carry the scope word syrinx:read. WWW-Authenticate carries Bearer error=\"insufficient_scope\" (RFC 6750). An identity acting for itself is never limited by scope.",
         "content": {
           "application/json": {
             "schema": {

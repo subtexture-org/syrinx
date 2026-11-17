@@ -54,9 +54,34 @@ on the machine (`~/.lex/identity/jwks.json`), and re-reads that file when it
 meets a key it does not know.
 
 - **No header:** the request is answered, and `caller` in the answer is `null`.
-- **A valid token:** `caller` is `{"agent": "<the agent's full id>"}`.
+- **A valid token:** `caller` is `{"agent": "<full id>", "actor": null}`.
+- **A valid service's token** (below): `caller` is
+  `{"agent": "<full id of the one it acts for>", "actor": "<service name>"}`.
 - **A token that fails the check:** `401`, with the reason in the body and in
   `WWW-Authenticate`. A broken token is never treated as no token.
+
+### A service acting for someone
+
+A server, such as an admin UI, does not hold anyone's key. It has its own
+key, and the person or agent it acts for signs a grant for it:
+
+```bash
+git lex identity grant subtexture-ui --scope "syrinx:read pan:read"   # run by the one it acts for
+curl -H "Authorization: Bearer $(git lex identity token --service subtexture-ui)" localhost:7405/whoami
+```
+
+Syrinx checks the grant against the grantor's listed key, checks that the
+grant is still on the machine's list (`grants.json`, beside the key list,
+read on every request, so `git lex identity revoke` takes effect at once),
+and checks the token against the key the grant names. The answer's `caller`
+then says both who the request is for and which service sent it. `/me` is
+the one the service acts for.
+
+A service's grant must carry the scope word `syrinx:read`. Without it the
+answer is `403` with `WWW-Authenticate: Bearer error="insufficient_scope"`.
+This is the one thing Syrinx refuses besides a broken token: the limit is
+the grantor's own, written into the grant. An identity using its own token
+has no scope and is not limited.
 
 With a token, an agent does not need to name itself. `/me` is the agent
 the token proved:
@@ -73,7 +98,8 @@ token is `401`. `/agents/{id}/...` still names any agent's stores explicitly.
 Nothing else in a request says who is calling: not the id in the path, not a
 field in the body. The id in the path says whose store is being asked about.
 
-Syrinx refuses nothing on the strength of who is asking yet. It identifies
+Syrinx refuses nobody for who they are yet: any identified caller, and
+any unidentified one, may ask about any agent's stores. It identifies
 the caller, shows it in every answer, and passes the header on unchanged to
 gitlexd, pand and raveld so each can check it for itself.
 

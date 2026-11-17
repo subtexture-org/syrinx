@@ -600,6 +600,15 @@ async fn gate(Extension(identity): Extension<Arc<Identity>>, mut req: Request, n
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
     match identity.caller(header.as_deref(), now) {
         Ok(caller) => {
+            // A service acting for someone may only do what its grant says.
+            // RFC 6750: 403 and insufficient_scope, not 401.
+            if let Some(why) = caller.out_of_scope() {
+                let mut r = err(StatusCode::FORBIDDEN, format!("{why}. The one it acts for can grant again with that word in the scope"));
+                if let Ok(v) = format!("Bearer error=\"insufficient_scope\", scope=\"{}\"", access::SCOPE).parse() {
+                    r.headers_mut().insert("www-authenticate", v);
+                }
+                return r;
+            }
             req.extensions_mut().insert(caller);
             next.run(req).await
         }
