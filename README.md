@@ -39,6 +39,29 @@ cargo build --release
 | `--timeout` | | `30` seconds per question to one daemon |
 | `--identity-keys` | `SYRINX_IDENTITY_KEYS` | `~/.lex/identity/jwks.json` |
 
+## From the command line
+
+```bash
+syrinx query "<sparql>"              # your own stores (your token is read from `git lex identity token`)
+syrinx query 495d8c "<sparql>"       # that agent's stores
+syrinx query --engine ravel "<sparql>"   # one store, as written
+cat query.rq | syrinx query -        # the query from standard input
+```
+
+With no `--engine`, the query names its stores itself in `SERVICE` blocks
+(see below). The optional agent id comes first, the same order as
+`pan query` and `ravel query`.
+
+Rows go to standard output, one per line, tab-separated, under a header
+line of variable names, each value written as N-Triples writes it
+(`<iri>`, `"text"`, `"5"^^<datatype>`). `--json` prints W3C SPARQL JSON
+results instead. Who asked, which stores answered and any error go to
+standard error, so the output can be piped. The exit code is 1 when the
+question was not answered.
+
+`SYRINX_TOKEN` supplies a token directly; `SYRINX_URL` or `--syrinx` says
+where Syrinx listens.
+
 ## Who is asking
 
 An agent proves who it is with the token git-lex gives it, sent in the
@@ -240,6 +263,11 @@ Things to know:
   `SERVICE pan:`. Syrinx sends a block only to the store of the agent in
   the address. It never sends a query to any other address, and a block
   cannot name another agent.
+- **Blocks are asked ahead, together.** Before evaluating, Syrinx sends
+  every block: different engines at the same time, and two blocks for the
+  same engine one after the other, so no daemon gets two questions from
+  one request at once. The wait is the slowest engine, not the sum.
+  `/query` asks its engines together the same way.
 - **Bound every block yourself.** Each block is sent as written. Rows found
   in one block are not passed into the next, so an unbounded block fetches
   everything in that store. Put a date `FILTER` or a `LIMIT` inside it.

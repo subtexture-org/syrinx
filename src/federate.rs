@@ -97,7 +97,7 @@ impl DefaultServiceHandler for Handler {
                 service_name.as_str()
             ))
         })?;
-        let text = Query::Select { dataset: None, pattern: pattern.clone(), base_iri: base_iri.cloned() }.to_string();
+        let text = block_text(pattern, base_iri);
         let key = (engine, text.clone());
 
         if let Some(hit) = self.cache.lock().unwrap().get(&key).cloned() {
@@ -106,9 +106,22 @@ impl DefaultServiceHandler for Handler {
             }
             return hit.map(iter_of).map_err(ServiceError);
         }
+        let outcome = self.rt.block_on(self.fetch(engine, text));
+        outcome.map(iter_of).map_err(ServiceError)
+    }
+}
 
+/// The text one SERVICE block is sent as.
+fn block_text(pattern: &GraphPattern, base_iri: Option<&oxiri::Iri<String>>) -> String {
+    Query::Select { dataset: None, pattern: pattern.clone(), base_iri: base_iri.cloned() }.to_string()
+}
+
+impl Handler {
+    /// Send one block to its engine, and keep the answer for the rest of
+    /// this request.
+    async fn fetch(&self, engine: Engine, text: String) -> Result<Rows, String> {
         let started = Instant::now();
-        let answer = self.rt.block_on(ask(&self.engines, &self.dir, &self.caller, &self.agent, engine, &text));
+        let answer = ask(&self.engines, &self.dir, &self.caller, &self.agent, engine, &text).await;
         let ms = started.elapsed().as_millis();
         let outcome: Result<Rows, String> = match (&answer.result, answer.status) {
             (Some(v), "ok") => parse(v).map_err(|e| format!("{} answered in a shape that is not SPARQL results: {e}", engine.daemon())),
@@ -125,10 +138,67 @@ impl DefaultServiceHandler for Handler {
             rows: outcome.as_ref().map(|r| r.1.len()).unwrap_or(0),
             ms,
             reused: 0,
-            query: text,
+            query: text.clone(),
         });
-        self.cache.lock().unwrap().insert(key, outcome.clone());
-        outcome.map(iter_of).map_err(ServiceError)
+        self.cache.lock().unwrap().insert((engine, text), outcome.clone());
+        outcome
+    }
+
+    /// Ask every SERVICE block in the query before evaluating it. Blocks are
+    /// sent as written and take nothing from each other, so they can all be
+    /// asked at once: different engines together, and the blocks for one
+    /// engine one after another, so no daemon gets two of this request's
+    /// questions at the same time. The evaluator then finds every answer
+    /// already here.
+    fn ask_ahead(&self, query: &Query) {
+        let (pattern, base_iri) = match query {
+            Query::Select { pattern, base_iri, .. }
+            | Query::Construct { pattern, base_iri, .. }
+            | Query::Describe { pattern, base_iri, .. }
+            | Query::Ask { pattern, base_iri, .. } => (pattern, base_iri.as_ref()),
+        };
+        let mut blocks: Vec<(Engine, String)> = Vec::new();
+        services(pattern, base_iri, &mut blocks);
+        let mut per_engine: HashMap<Engine, Vec<String>> = HashMap::new();
+        for (engine, text) in blocks {
+            let list = per_engine.entry(engine).or_default();
+            if !list.contains(&text) {
+                list.push(text);
+            }
+        }
+        self.rt.block_on(futures_util::future::join_all(per_engine.into_iter().map(|(engine, texts)| async move {
+            for text in texts {
+                let _ = self.fetch(engine, text).await;
+            }
+        })));
+    }
+}
+
+/// Every SERVICE block in a pattern that names one of the engines.
+fn services(p: &GraphPattern, base: Option<&oxiri::Iri<String>>, out: &mut Vec<(Engine, String)>) {
+    use spargebra::term::NamedNodePattern;
+    match p {
+        GraphPattern::Service { name: NamedNodePattern::NamedNode(n), inner, .. } => {
+            if let Some(engine) = engine_for(n.as_str()) {
+                out.push((engine, block_text(inner, base)));
+            }
+        }
+        GraphPattern::Join { left, right } | GraphPattern::Union { left, right } | GraphPattern::Minus { left, right } | GraphPattern::LeftJoin { left, right, .. } => {
+            services(left, base, out);
+            services(right, base, out);
+        }
+        GraphPattern::Filter { inner, .. }
+        | GraphPattern::Graph { inner, .. }
+        | GraphPattern::Extend { inner, .. }
+        | GraphPattern::OrderBy { inner, .. }
+        | GraphPattern::Project { inner, .. }
+        | GraphPattern::Distinct { inner }
+        | GraphPattern::Reduced { inner }
+        | GraphPattern::Slice { inner, .. }
+        | GraphPattern::Group { inner, .. } => services(inner, base, out),
+        // Anything else holds no block this walk knows how to reach. A block
+        // it misses is still asked, later, when the evaluator gets to it.
+        _ => {}
     }
 }
 
@@ -166,6 +236,7 @@ pub fn run(engines: Arc<Engines>, dir: Arc<Directory>, agent: Agent, caller: Cal
     };
     let calls = Arc::new(Mutex::new(Vec::new()));
     let handler = Handler { engines, dir, agent, caller, rt, cache: Mutex::new(HashMap::new()), calls: Arc::clone(&calls) };
+    handler.ask_ahead(&parsed);
     let evaluator = QueryEvaluator::new().with_default_service_handler(handler);
     let empty = Dataset::new();
     let evaluated = evaluator.prepare(&parsed).execute(&empty).map_err(|e| e.to_string()).and_then(render);
@@ -227,6 +298,29 @@ mod tests {
         assert_eq!(engine_for("http://127.0.0.1:7401/query"), None);
         assert_eq!(engine_for("https://repolex.ai/ontology/pan/x"), None);
         assert_eq!(engine_for("syrinx:pan"), None);
+    }
+
+    #[test]
+    fn every_block_is_found_ahead_and_is_the_text_the_evaluator_sends() {
+        let q = SparqlParser::new()
+            .parse_query(
+                "PREFIX pan: <https://repolex.ai/ontology/pan/> PREFIX ravel: <https://repolex.ai/ontology/ravel/>
+                 SELECT ?i ?t WHERE {
+                   SERVICE pan: { SELECT ?i ?d WHERE { ?i pan:renderRequestDate ?d } LIMIT 5 }
+                   OPTIONAL { SERVICE ravel: { GRAPH ?g { ?t ravel:timestamp ?ts } } }
+                   { SERVICE pan: { ?i a pan:Image } } UNION { SERVICE <http://elsewhere.example/sparql> { ?i ?p ?o } }
+                   FILTER(?ts > ?d)
+                 }",
+            )
+            .unwrap();
+        let Query::Select { pattern, base_iri, .. } = &q else { panic!() };
+        let mut found = Vec::new();
+        services(pattern, base_iri.as_ref(), &mut found);
+        let engines: Vec<Engine> = found.iter().map(|f| f.0).collect();
+        assert_eq!(engines.iter().filter(|e| **e == Engine::Pan).count(), 2);
+        assert_eq!(engines.iter().filter(|e| **e == Engine::Ravel).count(), 1);
+        assert_eq!(found.len(), 3, "the address that is not an engine is not asked");
+        assert!(found.iter().all(|f| f.1.starts_with("SELECT")));
     }
 
     fn bound(query: &str) -> bool {

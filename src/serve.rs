@@ -304,11 +304,9 @@ async fn query_many(
         Ok(x) => x,
         Err(r) => return r,
     };
-    let mut answers = Vec::new();
-    // Three local daemons at most; asked one after another keeps this simple.
-    for (engine, q) in &wanted {
-        answers.push(ask(&engines, &dir, &caller, &agent, *engine, q).await);
-    }
+    // One question per engine, so no daemon gets two at once: ask them all
+    // together and wait for the slowest, not for the sum.
+    let answers = futures_util::future::join_all(wanted.iter().map(|(engine, q)| ask(&engines, &dir, &caller, &agent, *engine, q))).await;
     Json(json!({ "caller": caller.json(), "agent": agent, "answers": answers })).into_response()
 }
 
