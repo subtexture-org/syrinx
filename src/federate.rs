@@ -157,8 +157,15 @@ impl Handler {
             | Query::Describe { pattern, base_iri, .. }
             | Query::Ask { pattern, base_iri, .. } => (pattern, base_iri.as_ref()),
         };
+        // The evaluator does not send a block as the caller wrote it: it
+        // rewrites the whole query first (sparopt) and sends each block as
+        // rewritten. Do the same rewrite here, so the text asked ahead is
+        // the text the evaluator will ask for. If the two ever differ the
+        // answer is still right; the block is only asked a second time, and
+        // `sources` shows it.
+        let rewritten = GraphPattern::from(&sparopt::Optimizer::optimize_graph_pattern(sparopt::algebra::GraphPattern::from(pattern)));
         let mut blocks: Vec<(Engine, String)> = Vec::new();
-        services(pattern, base_iri, &mut blocks);
+        services(&rewritten, base_iri, &mut blocks);
         let mut per_engine: HashMap<Engine, Vec<String>> = HashMap::new();
         for (engine, text) in blocks {
             let list = per_engine.entry(engine).or_default();

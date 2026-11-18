@@ -1,6 +1,6 @@
 [package]
 name = "syrinx"
-version = "0.7.0"
+version = "0.8.0"
 edition = "2021"
 description = "Syrinx — one address for the subtexture stack. Read-only. Asks gitlexd, pand and raveld about one agent and returns the answers, each labelled with the store it came from. Keeps no data."
 license = "Apache-2.0"
@@ -28,6 +28,7 @@ serde_json = "1"
 sparesults = { version = "0.3", features = ["sparql-12"] }
 # sep-0002 is date and duration arithmetic (dateTime - duration). oxigraph
 # turns it on in the engines, so a query behaves the same here as there.
+sparopt = { version = "0.3", features = ["sparql-12", "sep-0002"] }
 spareval = { version = "0.2", features = ["sparql-12", "sep-0002"] }
 spargebra = { version = "0.4", features = ["sparql-12", "sep-0002"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal", "net", "sync"] }

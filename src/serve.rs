@@ -28,6 +28,7 @@ use crate::access::{self, Caller, Identity};
 use crate::directory::{Agent, Directory, ResolveError};
 use crate::engines::{Engine, EngineError, Engines};
 use crate::federate;
+use crate::saved;
 use axum::extract::{Extension, Path, Query, Request, State};
 use axum::middleware::{self, Next};
 use axum::http::{HeaderMap, StatusCode};
@@ -250,12 +251,18 @@ async fn sparql_federated(
         Ok(x) => x,
         Err(r) => return r,
     };
+    let (status, body) = run_federated(&engines, &caller, dir, &agent, query).await;
+    (status, Json(body)).into_response()
+}
+
+/// Run one SERVICE query for one agent and shape the answer.
+async fn run_federated(engines: &Shared, caller: &Caller, dir: Directory, agent: &Agent, query: String) -> (StatusCode, Value) {
     let rt = tokio::runtime::Handle::current();
-    let (e2, a2, c2) = (Arc::clone(&engines), agent.clone(), caller.clone());
+    let (e2, a2, c2) = (Arc::clone(engines), agent.clone(), caller.clone());
     let ran = tokio::task::spawn_blocking(move || federate::run(e2, Arc::new(dir), a2, c2, rt, &query)).await;
     match ran {
-        Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, format!("the query stopped unexpectedly: {e}")),
-        Ok(federate::Outcome::BadQuery(why)) => err(StatusCode::BAD_REQUEST, format!("not a SPARQL query: {why}")),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, json!({ "error": format!("the query stopped unexpectedly: {e}") })),
+        Ok(federate::Outcome::BadQuery(why)) => (StatusCode::BAD_REQUEST, json!({ "error": format!("not a SPARQL query: {why}") })),
         Ok(federate::Outcome::Ran { result, error, sources }) => {
             let note = (sources.is_empty() && error.is_none()).then_some(
                 "this query has no SERVICE block, so it read nothing. Syrinx holds no data: put each part inside SERVICE <https://repolex.ai/ontology/git-lex/>, <https://repolex.ai/ontology/pan/> or <https://repolex.ai/ontology/ravel/>",
@@ -263,7 +270,7 @@ async fn sparql_federated(
             let status = if error.is_some() { StatusCode::BAD_GATEWAY } else { StatusCode::OK };
             (
                 status,
-                Json(json!({
+                json!({
                     "caller": caller.json(),
                     "agent": agent,
                     "status": if error.is_some() { "error" } else { "ok" },
@@ -271,11 +278,129 @@ async fn sparql_federated(
                     "note": note,
                     "sources": sources,
                     "result": result,
-                })),
+                }),
             )
-                .into_response()
         }
     }
+}
+
+// ---------------------------------------------------------------------------
+// Saved queries: documents in the agent's git-lex repo, run by name. See
+// saved.rs.
+// ---------------------------------------------------------------------------
+
+/// Read an agent's saved queries from its git-lex store. `Err` is the
+/// response to send when the store could not be asked.
+async fn saved_queries(engines: &Shared, dir: &Directory, caller: &Caller, agent: &Agent, kit: Option<&str>, name: Option<&str>) -> Result<Vec<saved::Saved>, Response> {
+    let answer = ask(engines, dir, caller, agent, Engine::GitLex, &saved::lookup(kit, name)).await;
+    match (&answer.result, answer.status) {
+        (Some(result), "ok") => Ok(saved::gather(result)),
+        _ => {
+            let mut body = json!(answer);
+            body["agent"] = json!(agent);
+            body["note"] = json!("saved queries are read from the agent's git-lex store, which did not answer this");
+            Err((answer.http_status(), Json(body)).into_response())
+        }
+    }
+}
+
+/// The saved queries an agent has, with what each one takes.
+async fn queries_list(State(engines): State<Shared>, Extension(caller): Extension<Caller>, Path(id): Path<String>) -> Response {
+    let (dir, agent) = match find(&engines, &id).await {
+        Ok(x) => x,
+        Err(r) => return r,
+    };
+    match saved_queries(&engines, &dir, &caller, &agent, None, None).await {
+        Ok(list) => Json(json!({ "caller": caller.json(), "agent": agent, "queries": list.iter().map(saved::Saved::json).collect::<Vec<_>>() })).into_response(),
+        Err(r) => r,
+    }
+}
+
+/// The parameters a request gives: JSON `{"parameters": {"name": "value"}}`.
+/// An empty body gives none. A number or true/false is read as its text.
+fn given_parameters(body: &str) -> Result<Vec<(String, String)>, Response> {
+    if body.trim().is_empty() {
+        return Ok(Vec::new());
+    }
+    let wrong = || err(StatusCode::BAD_REQUEST, "the body, when there is one, is JSON: {\"parameters\": {\"name\": \"value\"}}");
+    let v: Value = serde_json::from_str(body).map_err(|_| wrong())?;
+    let Some(map) = v.get("parameters").map(|p| p.as_object().ok_or_else(wrong)).transpose()? else { return Ok(Vec::new()) };
+    let mut out = Vec::new();
+    for (name, value) in map {
+        let text = match value {
+            Value::String(s) => s.clone(),
+            Value::Number(n) => n.to_string(),
+            Value::Bool(b) => b.to_string(),
+            _ => return Err(err(StatusCode::BAD_REQUEST, format!("the parameter '{name}' must be text, a number, or true or false"))),
+        };
+        out.push((name.clone(), text));
+    }
+    Ok(out)
+}
+
+async fn query_run(engines: Shared, caller: Caller, id: String, kit: Option<String>, name: String, body: String) -> Response {
+    if !saved::is_name(&name) || kit.as_deref().is_some_and(|k| !saved::is_name(k)) {
+        return err(StatusCode::BAD_REQUEST, "a saved query is named <name> or <kit>/<name>, in letters, digits, dashes and underscores");
+    }
+    let given = match given_parameters(&body) {
+        Ok(g) => g,
+        Err(r) => return r,
+    };
+    let (dir, agent) = match find(&engines, &id).await {
+        Ok(x) => x,
+        Err(r) => return r,
+    };
+    let found = match saved_queries(&engines, &dir, &caller, &agent, kit.as_deref(), Some(&name)).await {
+        Ok(f) => f,
+        Err(r) => return r,
+    };
+    let asked = match &kit {
+        Some(k) => format!("{k}/{name}"),
+        None => name.clone(),
+    };
+    let query = match found.as_slice() {
+        [one] => one,
+        [] => return err(StatusCode::NOT_FOUND, format!("{} has no saved query named {asked:?}. GET /agents/{}/queries lists the ones it has", agent.name.as_deref().unwrap_or(&agent.id), agent.id)),
+        many => {
+            let names: Vec<&str> = many.iter().map(|s| s.name.as_str()).collect();
+            return err(StatusCode::CONFLICT, format!("more than one saved query is named {asked:?}: {}. Ask for it with its kit, as <kit>/<name>", names.join(", ")));
+        }
+    };
+    let describe = |sent: Option<&str>| {
+        let mut q = query.json();
+        q["given"] = json!(given.iter().cloned().collect::<BTreeMap<String, String>>());
+        q["sent"] = json!(sent);
+        q
+    };
+    let bound = saved::declarations(&query.parameters).and_then(|declared| saved::bind(&query.sparql, &declared, &given));
+    let bound = match bound {
+        Ok(b) => b,
+        Err(why) => return (StatusCode::BAD_REQUEST, Json(json!({ "error": why, "caller": caller.json(), "agent": agent, "query": describe(None) }))).into_response(),
+    };
+    let across = match saved::has_service(&bound) {
+        Ok(a) => a,
+        Err(why) => return err(StatusCode::BAD_REQUEST, why),
+    };
+    if across {
+        // It names its stores itself: run it across them.
+        let (status, mut body) = run_federated(&engines, &caller, dir, &agent, bound.clone()).await;
+        body["query"] = describe(Some(&bound));
+        return (status, Json(body)).into_response();
+    }
+    // It names no store: it is a question for the git-lex store it was saved in.
+    let answer = ask(&engines, &dir, &caller, &agent, Engine::GitLex, &bound).await;
+    let mut body = json!(answer);
+    body["agent"] = json!(agent);
+    body["query"] = describe(Some(&bound));
+    (answer.http_status(), Json(body)).into_response()
+}
+
+async fn query_run_named(State(engines): State<Shared>, Extension(caller): Extension<Caller>, Path((id, name)): Path<(String, String)>, body: String) -> Response {
+    query_run(engines, caller, id, None, name, body).await
+}
+
+async fn query_run_in_kit(State(engines): State<Shared>, Extension(caller): Extension<Caller>, Path((id, kit, name)): Path<(String, String, String)>, body: String) -> Response {
+    query_run(engines, caller, id, Some(kit), name, body).await
 }
 
 async fn query_many(
@@ -555,6 +680,27 @@ async fn me_query_many(s: State<Shared>, Extension(caller): Extension<Caller>, b
     }
 }
 
+async fn me_queries_list(s: State<Shared>, Extension(caller): Extension<Caller>) -> Response {
+    match me(&caller) {
+        Ok(id) => queries_list(s, Extension(caller), Path(id)).await,
+        Err(r) => r,
+    }
+}
+
+async fn me_query_run_named(State(engines): State<Shared>, Extension(caller): Extension<Caller>, Path(name): Path<String>, body: String) -> Response {
+    match me(&caller) {
+        Ok(id) => query_run(engines, caller, id, None, name, body).await,
+        Err(r) => r,
+    }
+}
+
+async fn me_query_run_in_kit(State(engines): State<Shared>, Extension(caller): Extension<Caller>, Path((kit, name)): Path<(String, String)>, body: String) -> Response {
+    match me(&caller) {
+        Ok(id) => query_run(engines, caller, id, Some(kit), name, body).await,
+        Err(r) => r,
+    }
+}
+
 async fn me_turns_near_images(s: State<Shared>, Extension(caller): Extension<Caller>, q: Query<HashMap<String, String>>) -> Response {
     match me(&caller) {
         Ok(id) => turns_near_images(s, Extension(caller), Path(id), q).await,
@@ -575,7 +721,7 @@ async fn not_found() -> Response {
 
 /// Every route that answers a question, with its method. The OpenAPI
 /// description must list exactly these.
-const ROUTES: [(&str, &str); 13] = [
+const ROUTES: [(&str, &str); 19] = [
     ("get", "/health"),
     ("get", "/openapi.json"),
     ("get", "/whoami"),
@@ -589,6 +735,12 @@ const ROUTES: [(&str, &str); 13] = [
     ("post", "/me/sparql"),
     ("get", "/me/turns-near-images"),
     ("post", "/me/{engine}/sparql"),
+    ("get", "/agents/{id}/queries"),
+    ("post", "/agents/{id}/queries/{name}"),
+    ("post", "/agents/{id}/queries/{kit}/{name}"),
+    ("get", "/me/queries"),
+    ("post", "/me/queries/{name}"),
+    ("post", "/me/queries/{kit}/{name}"),
 ];
 
 /// Decides who is asking, once, for every route. No header: unidentified,
@@ -636,6 +788,12 @@ pub fn router(engines: Engines, identity: Identity) -> Router {
         .route(ROUTES[10].1, post(me_sparql_federated))
         .route(ROUTES[11].1, get(me_turns_near_images))
         .route(ROUTES[12].1, post(me_sparql_one))
+        .route(ROUTES[13].1, get(queries_list))
+        .route(ROUTES[14].1, post(query_run_named))
+        .route(ROUTES[15].1, post(query_run_in_kit))
+        .route(ROUTES[16].1, get(me_queries_list))
+        .route(ROUTES[17].1, post(me_query_run_named))
+        .route(ROUTES[18].1, post(me_query_run_in_kit))
         .route("/query", post(needs_agent).get(needs_agent))
         .route("/sparql", post(needs_agent).get(needs_agent))
         .fallback(not_found)

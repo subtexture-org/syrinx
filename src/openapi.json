@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Syrinx",
-    "version": "0.7.0",
+    "version": "0.8.0",
     "license": {
       "name": "Apache-2.0",
       "identifier": "Apache-2.0"
@@ -1452,6 +1452,668 @@
           }
         ]
       }
+    },
+    "/agents/{id}/queries": {
+      "get": {
+        "summary": "The saved queries an agent has, and what each takes",
+        "description": "Read from the git-lex store: every document with git-lex:sparql, with its title, description, cue and git-lex:parameter declarations.",
+        "responses": {
+          "404": {
+            "description": "No daemon lists that agent.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The id matches more than one agent.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The agent was not found and a daemon was down, so it cannot be ruled out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/BadToken"
+          },
+          "403": {
+            "$ref": "#/components/responses/OutOfScope"
+          },
+          "200": {
+            "description": "The agent's saved queries.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "caller": {
+                      "$ref": "#/components/schemas/Caller"
+                    },
+                    "agent": {
+                      "$ref": "#/components/schemas/Agent"
+                    },
+                    "queries": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/SavedQuery"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "agentToken": []
+          },
+          {}
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{6,40}$"
+            },
+            "description": "The agent's id: the id of the first commit in its repo. The first 6 characters, all 40, or anything between."
+          }
+        ]
+      }
+    },
+    "/agents/{id}/queries/{name}": {
+      "post": {
+        "summary": "Run a saved query by name",
+        "description": "Runs a saved query by name. A value is put into the parsed query in place of the variable, never pasted into its text, by the same rule as `git lex query <name> k=v`. A query whose text has SERVICE blocks is run across the agent's stores; one with none is sent to the git-lex store it was saved in.",
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "parameters": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean"
+                      ]
+                    },
+                    "description": "One value per parameter name. A number or true/false is read as its text and then as the parameter's declared kind."
+                  }
+                }
+              },
+              "example": {
+                "parameters": {
+                  "being": "sylkie-glitch"
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "400": {
+            "description": "A parameter was refused, and the reason names it: a name the query does not declare, one that is missing and has no default, a value that does not fit its declared kind, or a declared parameter the query never uses. Also a badly formed name or body."
+          },
+          "404": {
+            "description": "No such agent, or the agent has no saved query by that name."
+          },
+          "409": {
+            "description": "The id matches more than one agent, or more than one kit has a saved query by that name: ask for <kit>/<name>."
+          },
+          "503": {
+            "description": "The agent was not found and a daemon was down, so it cannot be ruled out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/BadToken"
+          },
+          "403": {
+            "$ref": "#/components/responses/OutOfScope"
+          },
+          "200": {
+            "description": "The rows. The shape is the one-store answer when the saved query names no store, and the SERVICE answer (with `sources`) when it does. Either way `query` says which saved query ran, what was given and the text that was sent.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "caller": {
+                      "$ref": "#/components/schemas/Caller"
+                    },
+                    "agent": {
+                      "$ref": "#/components/schemas/Agent"
+                    },
+                    "status": {
+                      "type": "string"
+                    },
+                    "query": {
+                      "$ref": "#/components/schemas/SavedQuery"
+                    },
+                    "result": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "description": "W3C SPARQL JSON results."
+                    },
+                    "sources": {
+                      "type": "array",
+                      "items": {
+                        "type": "object"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "agentToken": []
+          },
+          {}
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{6,40}$"
+            },
+            "description": "The agent's id: the id of the first commit in its repo. The first 6 characters, all 40, or anything between."
+          },
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]+$"
+            },
+            "description": "The saved query's name."
+          }
+        ]
+      }
+    },
+    "/agents/{id}/queries/{kit}/{name}": {
+      "post": {
+        "summary": "Run a saved query by kit and name",
+        "description": "Runs a saved query by name. A value is put into the parsed query in place of the variable, never pasted into its text, by the same rule as `git lex query <name> k=v`. A query whose text has SERVICE blocks is run across the agent's stores; one with none is sent to the git-lex store it was saved in.",
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "parameters": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean"
+                      ]
+                    },
+                    "description": "One value per parameter name. A number or true/false is read as its text and then as the parameter's declared kind."
+                  }
+                }
+              },
+              "example": {
+                "parameters": {
+                  "being": "sylkie-glitch"
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "400": {
+            "description": "A parameter was refused, and the reason names it: a name the query does not declare, one that is missing and has no default, a value that does not fit its declared kind, or a declared parameter the query never uses. Also a badly formed name or body."
+          },
+          "404": {
+            "description": "No such agent, or the agent has no saved query by that name."
+          },
+          "409": {
+            "description": "The id matches more than one agent, or more than one kit has a saved query by that name: ask for <kit>/<name>."
+          },
+          "503": {
+            "description": "The agent was not found and a daemon was down, so it cannot be ruled out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/BadToken"
+          },
+          "403": {
+            "$ref": "#/components/responses/OutOfScope"
+          },
+          "200": {
+            "description": "The rows. The shape is the one-store answer when the saved query names no store, and the SERVICE answer (with `sources`) when it does. Either way `query` says which saved query ran, what was given and the text that was sent.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "caller": {
+                      "$ref": "#/components/schemas/Caller"
+                    },
+                    "agent": {
+                      "$ref": "#/components/schemas/Agent"
+                    },
+                    "status": {
+                      "type": "string"
+                    },
+                    "query": {
+                      "$ref": "#/components/schemas/SavedQuery"
+                    },
+                    "result": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "description": "W3C SPARQL JSON results."
+                    },
+                    "sources": {
+                      "type": "array",
+                      "items": {
+                        "type": "object"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "agentToken": []
+          },
+          {}
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{6,40}$"
+            },
+            "description": "The agent's id: the id of the first commit in its repo. The first 6 characters, all 40, or anything between."
+          },
+          {
+            "name": "kit",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]+$"
+            },
+            "description": "The kit the query belongs to, such as soul or copia."
+          },
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]+$"
+            },
+            "description": "The saved query's name."
+          }
+        ]
+      }
+    },
+    "/me/queries": {
+      "get": {
+        "summary": "The saved queries the caller has, and what each takes",
+        "description": "Read from the git-lex store: every document with git-lex:sparql, with its title, description, cue and git-lex:parameter declarations.",
+        "responses": {
+          "404": {
+            "description": "No daemon lists that agent.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The id matches more than one agent.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The agent was not found and a daemon was down, so it cannot be ruled out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/BadToken"
+          },
+          "403": {
+            "$ref": "#/components/responses/OutOfScope"
+          },
+          "200": {
+            "description": "The agent's saved queries.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "caller": {
+                      "$ref": "#/components/schemas/Caller"
+                    },
+                    "agent": {
+                      "$ref": "#/components/schemas/Agent"
+                    },
+                    "queries": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/SavedQuery"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "agentToken": []
+          }
+        ],
+        "parameters": []
+      }
+    },
+    "/me/queries/{name}": {
+      "post": {
+        "summary": "Run one of the caller's saved queries",
+        "description": "Runs a saved query by name. A value is put into the parsed query in place of the variable, never pasted into its text, by the same rule as `git lex query <name> k=v`. A query whose text has SERVICE blocks is run across the agent's stores; one with none is sent to the git-lex store it was saved in. The agent is the one the token proved.",
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "parameters": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean"
+                      ]
+                    },
+                    "description": "One value per parameter name. A number or true/false is read as its text and then as the parameter's declared kind."
+                  }
+                }
+              },
+              "example": {
+                "parameters": {
+                  "being": "sylkie-glitch"
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "400": {
+            "description": "A parameter was refused, and the reason names it: a name the query does not declare, one that is missing and has no default, a value that does not fit its declared kind, or a declared parameter the query never uses. Also a badly formed name or body."
+          },
+          "404": {
+            "description": "No such agent, or the agent has no saved query by that name."
+          },
+          "409": {
+            "description": "The id matches more than one agent, or more than one kit has a saved query by that name: ask for <kit>/<name>."
+          },
+          "503": {
+            "description": "The agent was not found and a daemon was down, so it cannot be ruled out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/BadToken"
+          },
+          "403": {
+            "$ref": "#/components/responses/OutOfScope"
+          },
+          "200": {
+            "description": "The rows. The shape is the one-store answer when the saved query names no store, and the SERVICE answer (with `sources`) when it does. Either way `query` says which saved query ran, what was given and the text that was sent.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "caller": {
+                      "$ref": "#/components/schemas/Caller"
+                    },
+                    "agent": {
+                      "$ref": "#/components/schemas/Agent"
+                    },
+                    "status": {
+                      "type": "string"
+                    },
+                    "query": {
+                      "$ref": "#/components/schemas/SavedQuery"
+                    },
+                    "result": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "description": "W3C SPARQL JSON results."
+                    },
+                    "sources": {
+                      "type": "array",
+                      "items": {
+                        "type": "object"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "agentToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]+$"
+            },
+            "description": "The saved query's name."
+          }
+        ]
+      }
+    },
+    "/me/queries/{kit}/{name}": {
+      "post": {
+        "summary": "Run one of the caller's saved queries, by kit and name",
+        "description": "Runs a saved query by name. A value is put into the parsed query in place of the variable, never pasted into its text, by the same rule as `git lex query <name> k=v`. A query whose text has SERVICE blocks is run across the agent's stores; one with none is sent to the git-lex store it was saved in. The agent is the one the token proved.",
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "parameters": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean"
+                      ]
+                    },
+                    "description": "One value per parameter name. A number or true/false is read as its text and then as the parameter's declared kind."
+                  }
+                }
+              },
+              "example": {
+                "parameters": {
+                  "being": "sylkie-glitch"
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "400": {
+            "description": "A parameter was refused, and the reason names it: a name the query does not declare, one that is missing and has no default, a value that does not fit its declared kind, or a declared parameter the query never uses. Also a badly formed name or body."
+          },
+          "404": {
+            "description": "No such agent, or the agent has no saved query by that name."
+          },
+          "409": {
+            "description": "The id matches more than one agent, or more than one kit has a saved query by that name: ask for <kit>/<name>."
+          },
+          "503": {
+            "description": "The agent was not found and a daemon was down, so it cannot be ruled out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/BadToken"
+          },
+          "403": {
+            "$ref": "#/components/responses/OutOfScope"
+          },
+          "200": {
+            "description": "The rows. The shape is the one-store answer when the saved query names no store, and the SERVICE answer (with `sources`) when it does. Either way `query` says which saved query ran, what was given and the text that was sent.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "caller": {
+                      "$ref": "#/components/schemas/Caller"
+                    },
+                    "agent": {
+                      "$ref": "#/components/schemas/Agent"
+                    },
+                    "status": {
+                      "type": "string"
+                    },
+                    "query": {
+                      "$ref": "#/components/schemas/SavedQuery"
+                    },
+                    "result": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "description": "W3C SPARQL JSON results."
+                    },
+                    "sources": {
+                      "type": "array",
+                      "items": {
+                        "type": "object"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "agentToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "kit",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]+$"
+            },
+            "description": "The kit the query belongs to, such as soul or copia."
+          },
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]+$"
+            },
+            "description": "The saved query's name."
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -1603,6 +2265,87 @@
           }
         ],
         "description": "One engine's answer. At the top level of a response `agent` is always the full record."
+      },
+      "SavedQuery": {
+        "type": "object",
+        "description": "A saved query: a document in the agent's git-lex repo (a subtexture:Query).",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "<kit>/<name>, the form to ask for it by."
+          },
+          "iri": {
+            "type": "string",
+            "description": "Its address, https://repolex.ai/<kit>/Query/<name>."
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "cue": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When to reach for it."
+          },
+          "parameters": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "string",
+                    "integer",
+                    "decimal",
+                    "boolean",
+                    "date",
+                    "dateTime",
+                    "iri"
+                  ],
+                  "description": "With no kind declared a value is text; nothing is guessed from how it looks."
+                },
+                "default": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "required": {
+                  "type": "boolean",
+                  "description": "True when there is no default."
+                }
+              }
+            }
+          },
+          "given": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "On a run: the parameters the request gave."
+          },
+          "sent": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "On a run: the query with its parameters filled in, as it was run."
+          }
+        }
       }
     },
     "securitySchemes": {
