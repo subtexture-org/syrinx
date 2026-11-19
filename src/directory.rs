@@ -49,7 +49,7 @@ pub struct Directory {
     pub squaddies: BTreeMap<String, Squaddie>,
     pub engines: BTreeMap<Engine, EngineState>,
     /// Six-character ids that two different full ids share. Never routed.
-    collisions: BTreeSet<String>,
+    pub(crate) collisions: BTreeSet<String>,
 }
 
 #[derive(Debug, PartialEq, Eq)]

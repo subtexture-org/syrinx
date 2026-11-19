@@ -190,10 +190,11 @@ checksum = "1e748733b7cbc798e1434b6ac524f0c1ff2ab456fe201501e6497c8417a4fc33"
 
 [[package]]
 name = "calamus"
-version = "0.1.0"
-source = "git+https://github.com/repolex-ai/calamus?rev=09328b0#09328b0c75cf9925247f47ef2e021dcf5241a535"
+version = "0.1.2"
+source = "git+https://github.com/repolex-ai/calamus?rev=3d94fd0#3d94fd0cb1497eb7c4122df5b9a45af24f5501ec"
 dependencies = [
  "oxrdf",
+ "oxttl",
  "spargebra",
 ]
 
@@ -950,6 +951,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxttl"
+version = "0.2.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c2f5a5c0e82734bb66c9e2a82839bafca5cc129531c51b92f428a4f43405793d"
+dependencies = [
+ "memchr",
+ "oxilangtag",
+ "oxiri",
+ "oxrdf",
+ "thiserror",
+]
+
+[[package]]
 name = "peg"
 version = "0.8.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1469,15 +1483,13 @@ dependencies = [
 
 [[package]]
 name = "syrinx"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "anyhow",
  "axum",
- "base64",
  "calamus",
  "chrono",
  "clap",
- "ed25519-dalek",
  "futures-util",
  "oxiri",
  "oxrdf",
@@ -1488,9 +1500,21 @@ dependencies = [
  "spareval",
  "spargebra",
  "sparopt",
+ "tessera",
  "tokio",
  "tracing",
  "tracing-subscriber",
+]
+
+[[package]]
+name = "tessera"
+version = "0.1.0"
+source = "git+https://github.com/repolex-ai/tessera?rev=7839d0e#7839d0e05ac8dee5b7fdd12ab882aadb293136a5"
+dependencies = [
+ "base64",
+ "ed25519-dalek",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

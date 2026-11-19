@@ -57,6 +57,11 @@ enum Commands {
         /// ids or names separated by commas, or `all`. Empty: nobody's.
         #[arg(long, env = "SYRINX_GRAPHS_FROM", value_delimiter = ',')]
         graphs_from: Vec<String>,
+        /// A folder holding the stack's ontologies as <name>/<name>.ttl
+        /// (subtexture, git-lex, pan, ravel, horae). With it, a question
+        /// about the stores' graphs may use the shared subtexture: names.
+        #[arg(long, env = "SYRINX_ONTOLOGIES")]
+        ontologies: Option<std::path::PathBuf>,
         #[command(flatten)]
         daemons: Daemons,
     },
@@ -110,11 +115,15 @@ fn main() -> anyhow::Result<()> {
 
     let rt = tokio::runtime::Runtime::new()?;
     match Cli::parse().command {
-        Commands::Serve { port, bind, identity_keys, graphs_from, daemons } => {
+        Commands::Serve { port, bind, identity_keys, graphs_from, ontologies, daemons } => {
             let keys = identity_keys.unwrap_or_else(|| {
                 std::path::PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".lex/identity/jwks.json")
             });
-            rt.block_on(serve::serve(&bind, port, daemons.engines()?, access::Identity::new(keys), graphs_from))
+            let engines = daemons.engines()?;
+            if let Some(dir) = &ontologies {
+                engines.graphs.load_ontologies(dir);
+            }
+            rt.block_on(serve::serve(&bind, port, engines, access::Identity::new(keys), graphs_from))
         }
         Commands::Sparql { args, engine, json, syrinx, timeout } => {
             let ok = rt.block_on(sparql(args, engine, json, &syrinx, timeout))?;

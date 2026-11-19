@@ -1,6 +1,6 @@
 [package]
 name = "syrinx"
-version = "0.12.0"
+version = "0.13.0"
 edition = "2021"
 description = "Syrinx — one address for the subtexture stack. Read-only. Asks gitlexd, pand and raveld about one squaddie and returns the answers, each labelled with the store it came from. Keeps no data."
 license = "Apache-2.0"
@@ -9,15 +9,15 @@ repository = "https://github.com/repolex-ai/syrinx"
 # Syrinx depends on NO engine's code. It reaches git-lex, Pan and ravel only
 # through their daemons' HTTP surfaces. Do not add a path dependency on one.
 [dependencies]
-# The code every engine of the stack shares for preparing a query. Syrinx uses
-# its parameter binder; it rewrites nothing itself (each store rewrites what
-# it is sent, against its own ontology).
-calamus = { git = "https://github.com/repolex-ai/calamus", rev = "09328b0", features = ["sep-0006"] }
+# The code every engine of the stack shares for preparing a query. Each store
+# rewrites what it is sent against its own ontology; Syrinx rewrites only the
+# part of a query it answers itself, the stores' graph descriptions.
+calamus = { git = "https://github.com/repolex-ai/calamus", rev = "3d94fd0", features = ["sep-0006", "turtle"] }
 anyhow = "1"
 axum = "0.8"
-# Checking a squaddie's signed token (RFC 7519, Ed25519). See src/access.rs.
-base64 = "0.22"
-ed25519-dalek = "2"
+# Checking who is asking: the stack's shared library for a squaddie's signed
+# token and a service's grant. See src/access.rs.
+tessera = { git = "https://github.com/repolex-ai/tessera", rev = "7839d0e" }
 chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
 clap = { version = "4", features = ["derive", "env"] }
 oxiri = "0.2"

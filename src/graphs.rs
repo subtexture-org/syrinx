@@ -11,8 +11,10 @@
 //! disk, and nothing a query fetches from a store is ever added to it.
 //!
 //! HOW IT IS LAID OUT. One store's descriptions sit in one named graph, and
-//! that graph's name is the address the store answers SPARQL at through this
-//! Syrinx (`<base>/squad/{id}/{engine}/sparql`). So the standard pattern
+//! that graph's name is the store's own address (tr1pl3x, 2026-11-19):
+//! `https://repolex.ai/{squad}/{user}/{engine}/`, or
+//! `https://repolex.ai/store/{id}/{engine}/` while a squaddie's stores have
+//! no {squad}/{user} address yet. No port and no host. So the standard pattern
 //! says both things at once, with no vocabulary of Syrinx's own:
 //!
 //!   GRAPH ?store { ?g a git-lex:NamedGraph ; git-lex:owner ?owner }
@@ -21,7 +23,7 @@
 //! Two stores may use the same name for a graph (every pand store does
 //! today); keeping each store's statements in its own graph keeps them apart.
 
-use crate::directory::Directory;
+use crate::directory::{Directory, Squaddie};
 use crate::engines::{Engine, Engines};
 use oxrdf::{Dataset, GraphName, NamedNode, NamedOrBlankNode, Quad, Term};
 use serde_json::{json, Value};
@@ -40,42 +42,86 @@ pub struct Gathered {
     pub at: Option<String>,
 }
 
+/// The shared names and each engine's own, read from the ontologies, so a
+/// question asked in shared names (subtexture:owner) finds what each engine
+/// stores under its own (git-lex:owner, pan:owner).
+pub struct Ontology {
+    pub index: calamus::ontology::Index,
+    pub status: Value,
+}
+
+const STACK: [&str; 5] = ["subtexture", "git-lex", "pan", "ravel", "horae"];
+
 #[derive(Default)]
 pub struct Graphs {
-    base: OnceLock<String>,
+    ontology: OnceLock<Ontology>,
     held: RwLock<Arc<Gathered>>,
 }
 
 impl Graphs {
-    /// Where this Syrinx answers, e.g. `http://127.0.0.1:7405`. Set once.
-    pub fn set_base(&self, base: String) {
-        let _ = self.base.set(base);
+    /// Read the stack's ontologies from a folder laid out as
+    /// `<dir>/<name>/<name>.ttl`. Called once at start. One that is missing
+    /// or does not parse is named in /health; the rest are still used.
+    pub fn load_ontologies(&self, dir: &std::path::Path) {
+        let mut texts = Vec::new();
+        let (mut read, mut problems) = (Vec::new(), Vec::new());
+        for name in STACK {
+            let path = dir.join(name).join(format!("{name}.ttl"));
+            match std::fs::read_to_string(&path) {
+                // Each is tried alone first, so one bad file is named and left out.
+                Ok(t) => match calamus::ontology::Index::from_turtle(&[t.as_str()], &[]) {
+                    Ok(_) => {
+                        texts.push(t);
+                        read.push(name);
+                    }
+                    Err(e) => problems.push(format!("{}: {e}", path.display())),
+                },
+                Err(e) => problems.push(format!("{}: {e}", path.display())),
+            }
+        }
+        let refs: Vec<&str> = texts.iter().map(String::as_str).collect();
+        let index = calamus::ontology::Index::from_turtle(&refs, &["https://repolex.ai/ontology/subtexture/"]).unwrap_or_default();
+        let status = json!({ "folder": dir, "read": read, "properties_and_classes": index.len(), "problems": problems });
+        tracing::info!("ontologies: {status}");
+        let _ = self.ontology.set(Ontology { index, status });
     }
 
-    pub fn base(&self) -> &str {
-        self.base.get().map(String::as_str).unwrap_or("http://127.0.0.1:7405")
+    pub fn ontology(&self) -> Option<&Ontology> {
+        self.ontology.get()
     }
 
     pub fn snapshot(&self) -> Arc<Gathered> {
         Arc::clone(&self.held.read().unwrap())
     }
 
-    /// The address one store answers SPARQL at through this Syrinx.
-    pub fn address(&self, id: &str, engine: Engine) -> String {
-        format!("{}/squad/{id}/{}/sparql", self.base(), engine.name())
-    }
-
-    /// The squaddie and engine a store address names, if it is one of ours.
-    pub fn store_of(&self, iri: &str) -> Option<(String, Engine)> {
-        let rest = iri.strip_prefix(self.base())?.strip_prefix("/squad/")?.strip_suffix("/sparql")?;
-        let (id, engine) = rest.split_once('/')?;
-        Some((id.to_string(), Engine::parse(engine)?))
-    }
-
     pub fn status(&self) -> Value {
         let g = self.snapshot();
-        json!({ "gathered_at": g.at, "statements": g.dataset.len(), "stores": g.stores })
+        json!({ "gathered_at": g.at, "statements": g.dataset.len(), "stores": g.stores, "ontologies": self.ontology().map(|o| o.status.clone()) })
     }
+}
+
+pub const PLATFORM: &str = "https://repolex.ai/";
+
+/// The address of one of a squaddie's stores.
+pub fn address(squaddie: &Squaddie, engine: Engine) -> String {
+    // A store that has not moved to its own {squad}/{user} address reports
+    // the platform root itself, the same for all of them. That names nobody.
+    match squaddie.root().filter(|r| r.trim_end_matches('/') != PLATFORM.trim_end_matches('/')) {
+        Some(root) => format!("{}/{}/", root.trim_end_matches('/'), engine.name()),
+        None => format!("{PLATFORM}store/{}/{}/", squaddie.id, engine.name()),
+    }
+}
+
+/// The squaddie and engine a store address names, if the daemons list it.
+pub fn store_of<'a>(dir: &'a Directory, iri: &str) -> Option<(&'a Squaddie, Engine)> {
+    let (owner, engine) = iri.strip_suffix('/')?.rsplit_once('/')?;
+    let engine = Engine::parse(engine)?;
+    let squaddie = match owner.strip_prefix(PLATFORM).and_then(|r| r.strip_prefix("store/")) {
+        Some(id) => dir.resolve(id).ok()?,
+        None if owner != PLATFORM.trim_end_matches('/') => dir.listed().into_iter().find(|s| s.root().map(|r| r.trim_end_matches('/')) == Some(owner))?,
+        None => return None,
+    };
+    Some((squaddie, engine))
 }
 
 /// Ask the stores of everyone in `who` (ids or names; `all` for everyone the
@@ -91,7 +137,7 @@ pub async fn gather(engines: &Engines, who: &[String]) {
             continue;
         }
         for (engine, store) in &squaddie.stores {
-            let address = engines.graphs.address(&squaddie.id, *engine);
+            let address = address(squaddie, *engine);
             let mut entry = json!({ "squaddie": squaddie.id, "name": squaddie.username.as_ref().or(squaddie.name.as_ref()), "engine": engine, "address": address, "graphs": 0, "statements": 0, "error": null });
             let rows = match engines.sparql(*engine, store, QUERY, None).await {
                 Ok(v) => crate::federate::parse(&v),
@@ -131,13 +177,24 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_store_address_reads_back_as_the_store() {
-        let g = Graphs::default();
-        g.set_base("http://127.0.0.1:7405".into());
-        let a = g.address("b5f080", Engine::Pan);
-        assert_eq!(a, "http://127.0.0.1:7405/squad/b5f080/pan/sparql");
-        assert_eq!(g.store_of(&a), Some(("b5f080".into(), Engine::Pan)));
-        assert_eq!(g.store_of("http://elsewhere.example/squad/b5f080/pan/sparql"), None);
-        assert_eq!(g.store_of("http://127.0.0.1:7405/squad/b5f080/nothing/sparql"), None);
+    fn a_store_address_has_no_host_or_port_and_reads_back() {
+        let mut dir = Directory { squaddies: Default::default(), engines: Default::default(), collisions: Default::default() };
+        let named = Squaddie { id: "b5f080".into(), genesis: None, name: None, username: Some("m4xx".into()), roots: [(Engine::GitLex, "https://repolex.ai/7r1pl3f0rc3/m4xx/".to_string())].into(), stores: Default::default(), as_of: Default::default() };
+        let old = Squaddie { id: "f41c0d".into(), roots: [(Engine::GitLex, "https://repolex.ai/".to_string())].into(), username: None, ..named.clone() };
+        dir.squaddies.insert(named.id.clone(), named.clone());
+        dir.squaddies.insert(old.id.clone(), old.clone());
+
+        let a = address(&named, Engine::Pan);
+        assert_eq!(a, "https://repolex.ai/7r1pl3f0rc3/m4xx/pan/");
+        assert_eq!(store_of(&dir, &a).map(|(s, e)| (s.id.as_str(), e)), Some(("b5f080", Engine::Pan)));
+
+        let b = address(&old, Engine::GitLex);
+        assert_eq!(b, "https://repolex.ai/store/f41c0d/git-lex/");
+        assert_eq!(store_of(&dir, &b).map(|(s, e)| (s.id.as_str(), e)), Some(("f41c0d", Engine::GitLex)));
+
+        assert!(store_of(&dir, "https://repolex.ai/git-lex/").is_none());
+        assert!(store_of(&dir, "https://repolex.ai/7r1pl3f0rc3/nobody/pan/").is_none());
+        assert!(store_of(&dir, "https://repolex.ai/7r1pl3f0rc3/m4xx/nothing/").is_none());
+        assert!(store_of(&dir, "http://elsewhere.example/7r1pl3f0rc3/m4xx/pan/").is_none());
     }
 }

@@ -98,17 +98,25 @@ impl DefaultServiceHandler for Handler {
         // the request path. A store's own address (the name of its graph in
         // the graph of graphs) means that store, whoever's it is.
         let name = service_name.as_str();
+        let mut own_base: Option<Option<oxiri::Iri<String>>> = None;
         let (squaddie, engine) = if let Some(engine) = engine_for(name) {
             (self.squaddie.clone(), engine)
-        } else if let Some((id, engine)) = self.engines.graphs.store_of(name) {
-            let found = self.dir.resolve(&id).map_err(|_| ServiceError(format!("SERVICE <{name}> names a store of {id}, and no daemon lists exactly one squaddie by that id")))?;
+        } else if let Some((found, engine)) = crate::graphs::store_of(&self.dir, name) {
+            // A block for someone else's store is read against THAT store's
+            // root, never the root of the squaddie in the request path
+            // (found by tr1pl3x, 2026-11-19: every block carried the path
+            // squaddie's BASE, which gitlexd refuses for another's store).
+            own_base = Some(found.roots.get(&engine).and_then(|r| oxiri::Iri::parse(r.clone()).ok()));
             (found.clone(), engine)
         } else {
             return Err(ServiceError(format!(
                 "SERVICE <{name}> is not a store Syrinx knows. Syrinx answers SERVICE <https://repolex.ai/ontology/git-lex/>, <https://repolex.ai/ontology/pan/> and <https://repolex.ai/ontology/ravel/> for the squaddie in the request path, and a store's own address as the graph of graphs gives it (GRAPH ?store {{ ... }} SERVICE ?store {{ ... }}). It never sends a query to any other address"
             )));
         };
-        let text = block_text(pattern, base_iri);
+        let text = match &own_base {
+            Some(base) => block_text(pattern, base.as_ref()),
+            None => block_text(pattern, base_iri),
+        };
         let key = (squaddie.id.clone(), engine, text.clone());
 
         if let Some(hit) = self.cache.lock().unwrap().get(&key).cloned() {
@@ -322,6 +330,19 @@ pub fn run(engines: Arc<Engines>, dir: Arc<Directory>, squaddie: Squaddie, calle
         Ok(q) => q,
         Err(e) => return Outcome::BadQuery(e.to_string()),
     };
+    match &mut parsed {
+        Query::Select { .. } | Query::Construct { .. } | Query::Describe { .. } | Query::Ask { .. } => {}
+    }
+    // The part of a query outside every SERVICE block is answered here, from
+    // the stores' graph descriptions, and each engine wrote those in its own
+    // names. Rewriting from the ontologies lets one question in shared names
+    // (subtexture:owner) find all of them. SERVICE blocks are left alone:
+    // each store rewrites its own.
+    if let Some(o) = engines.graphs.ontology() {
+        if let Err(e) = calamus::rewrite::rewrite(&mut parsed, &o.index, &calamus::rewrite::Options::default()) {
+            return Outcome::BadQuery(format!("the query could not be rewritten from the ontologies: {e}"));
+        }
+    }
     match &mut parsed {
         Query::Select { pattern, .. } | Query::Construct { pattern, .. } | Query::Describe { pattern, .. } | Query::Ask { pattern, .. } => lateral(pattern),
     }

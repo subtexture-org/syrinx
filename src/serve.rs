@@ -253,6 +253,12 @@ async fn sparql_federated(
         Err(r) => return r,
     };
     let (status, body) = run_federated(&engines, &caller, dir, &squaddie, query).await;
+    // A standard SPARQL client asks for the standard results document and
+    // gets exactly that, with nothing wrapped round it (SPARQL 1.1 Protocol).
+    let standard = headers.get("accept").and_then(|v| v.to_str().ok()).is_some_and(|a| a.contains("application/sparql-results+json"));
+    if standard && status == StatusCode::OK && body["result"].get("head").is_some() {
+        return ([("content-type", "application/sparql-results+json")], body["result"].to_string()).into_response();
+    }
     (status, Json(body)).into_response()
 }
 
@@ -615,8 +621,7 @@ async fn gate(Extension(identity): Extension<Arc<Identity>>, mut req: Request, n
         }
         Err(why) => {
             let mut r = err(StatusCode::UNAUTHORIZED, format!("the token sent with this request was refused: {why}. Send no Authorization header to ask without being identified"));
-            let challenge = format!("Bearer error=\"invalid_token\", error_description=\"{}\"", why.replace(['"', '\\'], "'"));
-            if let Ok(v) = challenge.parse() {
+            if let Ok(v) = tessera::www_authenticate_invalid_token(&why).parse() {
                 r.headers_mut().insert("www-authenticate", v);
             }
             r
@@ -649,7 +654,6 @@ pub fn router(engines: Engines, identity: Identity) -> Router {
 
 pub async fn serve(bind: &str, port: u16, engines: Engines, identity: Identity, graphs_from: Vec<String>) -> anyhow::Result<()> {
     let addr = format!("{bind}:{port}");
-    engines.graphs.set_base(format!("http://{addr}"));
     if graphs_from.is_empty() {
         tracing::info!("graph of graphs: not gathering (no --graphs-from)");
     } else {

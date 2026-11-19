@@ -2,38 +2,22 @@ SYRINX GUIDE: how to write a query
 
 Syrinx holds none of your data. It passes your SPARQL query to the stores
 that hold it, and joins what comes back. The one thing it keeps, in memory,
-is what each store says about its own named graphs (see FINDING STORES). You say which store each part of the
-query is for.
-
-  syrinx sparql "<query>"        ask your own stores
-  syrinx sparql - < query.rq     the same, from a file
-
-
-THE STORES
-
-Each store is named in a query by the address of its ontology:
-
-  git-lex   documents in your repo     SERVICE <https://repolex.ai/ontology/git-lex/> { ... }
-  pan       images and video           SERVICE <https://repolex.ai/ontology/pan/> { ... }
-  ravel     conversations and memory   SERVICE <https://repolex.ai/ontology/ravel/> { ... }
-
-A query with no SERVICE block asks no store.
-
-
-FINDING STORES
+is what each store says about its own named graphs (see FINDING STORES
 
 Each store describes its named graphs: their kind, their owner and who may
 read them. Syrinx gathers those descriptions (never the contents). One
-store's descriptions are in one graph, named by that store's address:
+store's descriptions are in one graph, named by that store's address, such
+as <https://repolex.ai/7r1pl3f0rc3/m4xx/git-lex/>. Shared names work here:
 
-  PREFIX git-lex: <https://repolex.ai/ontology/git-lex/>
-  SELECT ?store ?g ?owner WHERE {
-    GRAPH ?store { ?g a git-lex:CurrentGraph ; git-lex:owner ?owner }
+  PREFIX subtexture: <https://repolex.ai/ontology/subtexture/>
+  SELECT ?store ?owner ?visibility WHERE {
+    GRAPH ?store { ?g a subtexture:DefaultGraph ; subtexture:owner ?owner ;
+                      subtexture:visibility ?visibility }
   }
 
 To ask each store found, use its address as the SERVICE:
 
-  GRAPH ?store { ?g a git-lex:CurrentGraph ; git-lex:owner ?owner }
+  GRAPH ?store { ?g a subtexture:DefaultGraph ; subtexture:owner ?owner }
   SERVICE ?store { ... }
 
 Ask only stores you may read. GET /health lists whose descriptions are held.

@@ -76,7 +76,8 @@ curl -H "Authorization: Bearer $(git lex identity token)" localhost:7405/whoami
 ```
 
 The token is a JSON Web Token the squaddie signs with its own Ed25519 key.
-Syrinx checks it against the list of squaddies' public keys that git-lex keeps
+The check is done by tessera, the library every daemon in the stack uses for
+it, against the list of squaddies' public keys that git-lex keeps
 on the machine (`~/.lex/identity/jwks.json`), and re-reads that file when it
 meets a key it does not know.
 
