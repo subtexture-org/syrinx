@@ -42,19 +42,11 @@ cargo build --release
 ## From the command line
 
 ```bash
-syrinx query "<sparql>"              # your own stores (your token is read from `git lex identity token`)
-syrinx query 495d8c "<sparql>"       # that agent's stores
-syrinx query --engine ravel "<sparql>"   # one store, as written
-cat query.rq | syrinx query -        # the query from standard input
-```
-
-A saved query is run by its name, with its parameters as `name=value`,
-the same as `git lex query`:
-
-```bash
-syrinx queries                                         # what you have, and what each takes
-syrinx query changed-since since=2026-11-01T00:00:00-08:00
-syrinx query 495d8c soul/recent                        # another agent's, by <kit>/<name>
+syrinx sparql "<sparql>"                 # your own stores (your token is read from `git lex identity token`)
+syrinx sparql m4xx "<sparql>"            # the stores of the one named, by name or id
+syrinx sparql --engine ravel "<sparql>"  # one store, as written
+cat query.rq | syrinx sparql -           # the query from standard input
+syrinx guide                             # how to write a query: the stores, their names, worked examples
 ```
 
 With no `--engine`, SPARQL text names its stores itself in `SERVICE` blocks
@@ -174,14 +166,12 @@ entry in `sources`, as `note`.
 | `GET` | `/health` | Syrinx's version, and whether each daemon answers |
 | `GET` | `/openapi.json` | These routes described in OpenAPI 3.1, for any standard client or viewer (Swagger UI, Redoc, code generators) |
 | `GET` | `/whoami` | Who the caller is, as Syrinx sees it, and the stores listed for them |
-| | `/me/...` | The question routes below (`/me/{engine}/sparql`, `/me/query`, `/me/sparql`, `/me/queries`, `/me/queries/{name}`, `/me/turns-near-images`) for the caller's own stores. Needs a token |
+| | `/me/...` | The question routes below (`/me/{engine}/sparql`, `/me/query`, `/me/sparql`, `/me/turns-near-images`) for the caller's own stores. Needs a token |
 | `GET` | `/agents` | Every agent, and which engines hold a store for it |
 | `GET` | `/agents/{id}` | One agent |
 | `POST` | `/agents/{id}/{engine}/sparql` | One SPARQL question to one store. `{engine}` is `git-lex`, `pan` or `ravel` |
 | `POST` | `/agents/{id}/query` | One SPARQL question per engine, answered together |
 | `POST` | `/agents/{id}/sparql` | One SPARQL question with `SERVICE` blocks, one block per engine, joined by Syrinx (trial) |
-| `GET` | `/agents/{id}/queries` | The agent's saved queries, and what each takes |
-| `POST` | `/agents/{id}/queries/{name}` or `.../{kit}/{name}` | Run a saved query by name, with parameters |
 | `GET` | `/agents/{id}/turns-near-images` | Pan's newest images, each with ravel's conversation turns from within N minutes |
 
 ### One question to one store
@@ -326,40 +316,6 @@ Things to know:
   inside `VALUES ?image { ... }`.
 - A query with no `SERVICE` block reads nothing, because Syrinx holds no
   data.
-
-### Saved queries, by name
-
-A saved query is a document in an agent's git-lex repo, under
-`<Kit>/Query/<name>.md`, whose first fenced block is the SPARQL. git-lex
-writes its text and its parameters into the graph, and Syrinx reads them
-from there, so one saved query runs the same through `git lex query` and
-through Syrinx.
-
-```bash
-curl localhost:7405/agents/b5f080/queries
-curl -X POST localhost:7405/agents/b5f080/queries/soul/changed-since \
-  -H 'content-type: application/json' \
-  -d '{"parameters": {"since": "2026-11-01T00:00:00-08:00"}}'
-```
-
-- **The name** is `<name>`, or `<kit>/<name>` when more than one kit has
-  that name (a bare name that matches two is `409`, listing them).
-- **Which stores it asks** is in its own text. With `SERVICE` blocks it is
-  run across the agent's stores. With none it is sent to the git-lex store
-  it was saved in.
-- **A parameter is declared** in the document as `name[:kind][=default]`
-  and used in the query as `?name`. No default means it must be given. The
-  kinds are `string`, `integer`, `decimal`, `boolean`, `date`, `dateTime`
-  and `iri`. No kind means text, always: nothing is guessed from how a
-  value looks, so `being=42` is the text 42.
-- **A value is put into the parsed query** in place of the variable. It is
-  never pasted into the text, so nothing a caller sends can change what
-  the query asks.
-- **Every refusal names the parameter** (`400`): a name the query does not
-  declare, one that is missing with no default, a value that does not fit
-  its kind, a declared parameter the query never uses.
-- The answer carries `query`: the saved query, what was given, and `sent`,
-  the text that was run.
 
 ### Turns near images
 

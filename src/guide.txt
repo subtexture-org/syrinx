@@ -1,0 +1,97 @@
+SYRINX GUIDE: how to write a query
+
+Syrinx holds no data. It passes your SPARQL query to the stores that hold
+your data, and joins what comes back. You say which store each part of the
+query is for.
+
+  syrinx sparql "<query>"        ask your own stores
+  syrinx sparql - < query.rq     the same, from a file
+
+
+THE STORES
+
+Each store is named in a query by the address of its ontology:
+
+  git-lex   documents in your repo     SERVICE <https://repolex.ai/ontology/git-lex/> { ... }
+  pan       images and video           SERVICE <https://repolex.ai/ontology/pan/> { ... }
+  ravel     conversations and memory   SERVICE <https://repolex.ai/ontology/ravel/> { ... }
+
+A query with no SERVICE block reads nothing.
+
+
+SHARED NAMES
+
+Some names mean the same thing in every store. Use these first:
+
+  PREFIX subtexture: <https://repolex.ai/ontology/subtexture/>
+
+  subtexture:Thing         anything a store counts as a thing
+  subtexture:title         subtexture:description     subtexture:id
+  subtexture:createdDate   subtexture:updatedDate     subtexture:relatedToId
+
+git-lex and pan answer them today. ravel does not yet (see KNOWN TODAY).
+Every store also has names of its own, such as pan:renderRequestDate.
+
+
+EXAMPLES
+
+1. What kinds of thing does my repo hold, and how many of each?
+
+  SELECT ?kind (COUNT(?x) AS ?n) WHERE {
+    SERVICE <https://repolex.ai/ontology/git-lex/> { ?x a ?kind }
+  } GROUP BY ?kind ORDER BY DESC(?n)
+
+2. My ten most recently changed documents.
+
+  PREFIX subtexture: <https://repolex.ai/ontology/subtexture/>
+  SELECT ?doc ?date WHERE {
+    SERVICE <https://repolex.ai/ontology/git-lex/> { ?doc subtexture:updatedDate ?date }
+  } ORDER BY DESC(?date) LIMIT 10
+
+3. Everything about one document, written the short way (name one of your own).
+
+  SELECT ?p ?o WHERE {
+    SERVICE <https://repolex.ai/ontology/git-lex/> { <soul/Journal/day-8> ?p ?o }
+  }
+
+4. How many images and videos do I have?
+
+  PREFIX pan: <https://repolex.ai/ontology/pan/>
+  SELECT (COUNT(?m) AS ?n) WHERE {
+    SERVICE <https://repolex.ai/ontology/pan/> { ?m a pan:Media }
+  }
+
+5. Two stores in one query: documents changed and turns spoken since a moment.
+   Count inside each SERVICE block. It is far faster than fetching everything
+   and counting afterwards.
+
+  PREFIX subtexture: <https://repolex.ai/ontology/subtexture/>
+  PREFIX ravel: <https://repolex.ai/ontology/ravel/>
+  PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
+  SELECT ?documents ?turns WHERE {
+    SERVICE <https://repolex.ai/ontology/git-lex/> {
+      SELECT (COUNT(DISTINCT ?doc) AS ?documents) WHERE {
+        ?doc subtexture:updatedDate ?d . FILTER(?d >= "2026-11-19T00:00:00-08:00"^^xsd:dateTime) } }
+    SERVICE <https://repolex.ai/ontology/ravel/> {
+      SELECT (COUNT(?turn) AS ?turns) WHERE {
+        GRAPH ?g { ?turn ravel:timestamp ?ts } FILTER(?ts >= "2026-11-19T00:00:00-08:00"^^xsd:dateTime) } }
+  }
+
+
+KNOWN TODAY (things that will be lined up, and what to do until then)
+
+- ravel keeps everything in named graphs. A pattern sent to ravel needs
+  GRAPH ?g { ... } around it, as in example 5, or it returns nothing.
+- ravel does not answer the shared subtexture: names yet. Use ravel: names.
+- There is no shared name for "when it happened". It is
+  pan:renderRequestDate for an image, ravel:timestamp for a turn, and
+  subtexture:updatedDate or subtexture:createdDate for a document.
+- One save can change many documents at once (a rename, a kit update), and
+  they then all carry the same subtexture:updatedDate.
+- To add time to a date, subtract a negative duration. Adding fails in the
+  engine underneath.
+- A shared name inside FILTER (FILTER(?p = subtexture:title)) is compared
+  with what is stored and matches nothing. Put the name in the pattern.
+
+An empty answer with no error usually means a name no store holds. Run
+example 1 against that store to see the names it does hold.
