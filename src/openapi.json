@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Syrinx",
-    "version": "0.8.0",
+    "version": "0.8.1",
     "license": {
       "name": "Apache-2.0",
       "identifier": "Apache-2.0"
@@ -89,9 +89,6 @@
           },
           "401": {
             "$ref": "#/components/responses/BadToken"
-          },
-          "403": {
-            "$ref": "#/components/responses/OutOfScope"
           }
         }
       }
@@ -121,9 +118,6 @@
           },
           "401": {
             "$ref": "#/components/responses/BadToken"
-          },
-          "403": {
-            "$ref": "#/components/responses/OutOfScope"
           }
         }
       }
@@ -205,9 +199,6 @@
           },
           "401": {
             "$ref": "#/components/responses/BadToken"
-          },
-          "403": {
-            "$ref": "#/components/responses/OutOfScope"
           }
         }
       }
@@ -292,7 +283,7 @@
             }
           },
           "403": {
-            "description": "`denied`. Not enforced yet. Also returned on every route when a service's token carries a grant without the scope word syrinx:read (WWW-Authenticate: Bearer error=\"insufficient_scope\").",
+            "description": "`denied`. Not enforced yet.",
             "content": {
               "application/json": {
                 "schema": {
@@ -460,9 +451,6 @@
           },
           "401": {
             "$ref": "#/components/responses/BadToken"
-          },
-          "403": {
-            "$ref": "#/components/responses/OutOfScope"
           }
         }
       }
@@ -620,9 +608,6 @@
           },
           "401": {
             "$ref": "#/components/responses/BadToken"
-          },
-          "403": {
-            "$ref": "#/components/responses/OutOfScope"
           }
         }
       }
@@ -812,9 +797,6 @@
           },
           "401": {
             "$ref": "#/components/responses/BadToken"
-          },
-          "403": {
-            "$ref": "#/components/responses/OutOfScope"
           }
         }
       }
@@ -829,9 +811,6 @@
           },
           "401": {
             "$ref": "#/components/responses/BadToken"
-          },
-          "403": {
-            "$ref": "#/components/responses/OutOfScope"
           }
         }
       }
@@ -871,9 +850,6 @@
           },
           "401": {
             "$ref": "#/components/responses/BadToken"
-          },
-          "403": {
-            "$ref": "#/components/responses/OutOfScope"
           }
         }
       }
@@ -1491,9 +1467,6 @@
           "401": {
             "$ref": "#/components/responses/BadToken"
           },
-          "403": {
-            "$ref": "#/components/responses/OutOfScope"
-          },
           "200": {
             "description": "The agent's saved queries.",
             "content": {
@@ -1593,9 +1566,6 @@
           },
           "401": {
             "$ref": "#/components/responses/BadToken"
-          },
-          "403": {
-            "$ref": "#/components/responses/OutOfScope"
           },
           "200": {
             "description": "The rows. The shape is the one-store answer when the saved query names no store, and the SERVICE answer (with `sources`) when it does. Either way `query` says which saved query ran, what was given and the text that was sent.",
@@ -1720,9 +1690,6 @@
           "401": {
             "$ref": "#/components/responses/BadToken"
           },
-          "403": {
-            "$ref": "#/components/responses/OutOfScope"
-          },
           "200": {
             "description": "The rows. The shape is the one-store answer when the saved query names no store, and the SERVICE answer (with `sources`) when it does. Either way `query` says which saved query ran, what was given and the text that was sent.",
             "content": {
@@ -1839,9 +1806,6 @@
           "401": {
             "$ref": "#/components/responses/BadToken"
           },
-          "403": {
-            "$ref": "#/components/responses/OutOfScope"
-          },
           "200": {
             "description": "The agent's saved queries.",
             "content": {
@@ -1929,9 +1893,6 @@
           },
           "401": {
             "$ref": "#/components/responses/BadToken"
-          },
-          "403": {
-            "$ref": "#/components/responses/OutOfScope"
           },
           "200": {
             "description": "The rows. The shape is the one-store answer when the saved query names no store, and the SERVICE answer (with `sources`) when it does. Either way `query` says which saved query ran, what was given and the text that was sent.",
@@ -2044,9 +2005,6 @@
           },
           "401": {
             "$ref": "#/components/responses/BadToken"
-          },
-          "403": {
-            "$ref": "#/components/responses/OutOfScope"
           },
           "200": {
             "description": "The rows. The shape is the one-store answer when the saved query names no store, and the SERVICE answer (with `sources`) when it does. Either way `query` says which saved query ran, what was given and the text that was sent.",
@@ -2353,7 +2311,7 @@
         "type": "http",
         "scheme": "bearer",
         "bearerFormat": "JWT",
-        "description": "A JSON Web Token (git-lex). Either an identity's own token, signed with its own Ed25519 key and checked against the host's key list, ~/.lex/identity/jwks.json; or a service's token, signed with the service's key and carrying the grant that the one it acts for signed, checked against the key list and ~/.lex/identity/grants.json. A service's grant must carry the scope word syrinx:read."
+        "description": "A JSON Web Token (git-lex). Either an identity's own token, signed with its own Ed25519 key and checked against the host's key list, ~/.lex/identity/jwks.json; or a service's token, signed with the service's key and carrying the grant that the one it acts for signed, checked against the key list and ~/.lex/identity/grants.json. The grant's scope words are read and not enforced yet."
       }
     },
     "responses": {
@@ -2383,16 +2341,6 @@
             }
           }
         },
-        "content": {
-          "application/json": {
-            "schema": {
-              "$ref": "#/components/schemas/Error"
-            }
-          }
-        }
-      },
-      "OutOfScope": {
-        "description": "The token is a service's token and its grant does not carry the scope word syrinx:read. WWW-Authenticate carries Bearer error=\"insufficient_scope\" (RFC 6750). An identity acting for itself is never limited by scope.",
         "content": {
           "application/json": {
             "schema": {

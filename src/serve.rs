@@ -177,7 +177,8 @@ async fn whoami(State(engines): State<Shared>, Extension(caller): Extension<Call
     };
     let dir = Directory::load(&engines).await;
     let agent = dir.resolve(id).ok().cloned();
-    Json(json!({ "caller": caller.json(), "agent": agent }))
+    // `scope` is what a service's grant says it may do, shown and not enforced.
+    Json(json!({ "caller": caller.json(), "scope": caller.scope, "agent": agent }))
 }
 
 async fn agents(State(engines): State<Shared>) -> Json<Value> {
@@ -750,15 +751,10 @@ async fn gate(Extension(identity): Extension<Arc<Identity>>, mut req: Request, n
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
     match identity.caller(header.as_deref(), now) {
         Ok(caller) => {
-            // A service acting for someone may only do what its grant says.
-            // RFC 6750: 403 and insufficient_scope, not 401.
-            if let Some(why) = caller.out_of_scope() {
-                let mut r = err(StatusCode::FORBIDDEN, format!("{why}. The one it acts for can grant again with that word in the scope"));
-                if let Ok(v) = format!("Bearer error=\"insufficient_scope\", scope=\"{}\"", access::SCOPE).parse() {
-                    r.headers_mut().insert("www-authenticate", v);
-                }
-                return r;
-            }
+            // A service's grant carries scope words. They are read and kept
+            // on the caller, and NOT enforced: goodlux, 2026-11-18, leave
+            // scope checking out until the words are reviewed. When it comes
+            // back, the answer is 403 with error="insufficient_scope".
             req.extensions_mut().insert(caller);
             next.run(req).await
         }

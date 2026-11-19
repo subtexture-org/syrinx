@@ -109,11 +109,9 @@ and checks the token against the key the grant names. The answer's `caller`
 then says both who the request is for and which service sent it. `/me` is
 the one the service acts for.
 
-A service's grant must carry the scope word `syrinx:read`. Without it the
-answer is `403` with `WWW-Authenticate: Bearer error="insufficient_scope"`.
-This is the one thing Syrinx refuses besides a broken token: the limit is
-the grantor's own, written into the grant. An identity using its own token
-has no scope and is not limited.
+A grant also carries scope words (`syrinx:read`, `pan:read`, ...). Syrinx
+reads them and does not enforce them yet; the words are still under review.
+Nobody is refused for scope, and nobody is refused for who they are.
 
 With a token, an agent does not need to name itself. `/me` is the agent
 the token proved:

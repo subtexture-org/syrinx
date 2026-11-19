@@ -38,9 +38,8 @@
 //! key, that the grant is still on the host's list (`grants.json`, beside the
 //! key list, read on every check so ending a grant takes effect at once),
 //! and then the token with the key the grant names. The caller is then two
-//! values: who the request is for, and which service is acting. A service's
-//! grant must carry the scope word `syrinx:read`; an identity acting for
-//! itself has no scope and is not limited by it.
+//! values: who the request is for, and which service is acting. The grant's
+//! scope words are read and kept, and not enforced yet (goodlux, 2026-11-18).
 //!
 //! MAY THEY READ. Today everything is allowed (goodlux, 2026-11-13: identify,
 //! do not refuse). When stores carry reader lists, the check goes in `allow`.
@@ -63,7 +62,9 @@ pub const SKEW_SECS: u64 = 60;
 pub const MIN_GRANT_SECS: u64 = 2 * 24 * 3600;
 pub const MAX_GRANT_SECS: u64 = 366 * 24 * 3600;
 pub const GRANT_TYP: &str = "grant+jwt";
-/// The scope word a service's grant must carry to ask Syrinx anything.
+/// The scope word for asking Syrinx anything. Not enforced yet (goodlux,
+/// 2026-11-18): kept so the word has one home when it is.
+#[allow(dead_code)]
 pub const SCOPE: &str = "syrinx:read";
 /// How the ontology names an agent: this, then the agent's id.
 pub const AGENT_IRI: &str = "https://repolex.ai/soul/Soul/";
@@ -91,16 +92,6 @@ impl Caller {
             Some(a) => json!({ "agent": a, "actor": self.actor }),
             None => Value::Null,
         }
-    }
-
-    /// Why this caller may not ask Syrinx anything, if so: a service whose
-    /// grant does not carry `syrinx:read`.
-    pub fn out_of_scope(&self) -> Option<String> {
-        let (Some(actor), Some(scope)) = (&self.actor, &self.scope) else { return None };
-        if scope.iter().any(|w| w == SCOPE) {
-            return None;
-        }
-        Some(format!("the grant that lets the service {actor:?} act here covers {:?}, which does not include {SCOPE:?}", scope.join(" ")))
     }
 }
 
@@ -576,19 +567,11 @@ mod tests {
     }
 
     #[test]
-    fn a_service_needs_syrinx_read_and_an_identity_itself_does_not() {
+    fn the_caller_is_named_with_its_actor() {
         let me = Caller { agent: Some(ME.into()), ..Default::default() };
-        assert!(me.out_of_scope().is_none());
-        assert!(Caller::default().out_of_scope().is_none());
-        let through = |scope: &str| Caller {
-            agent: Some(ME.into()),
-            actor: Some("subtexture-ui".into()),
-            scope: Some(scope.split_whitespace().map(String::from).collect()),
-            authorization: None,
-        };
-        assert!(through("pan:read syrinx:read").out_of_scope().is_none());
-        assert!(through("pan:read pan:write").out_of_scope().unwrap().contains("syrinx:read"));
-        assert_eq!(through("syrinx:read").json(), json!({ "agent": ME, "actor": "subtexture-ui" }));
+        let through = Caller { agent: Some(ME.into()), actor: Some("subtexture-ui".into()), scope: Some(vec!["pan:read".into()]), authorization: None };
+        assert_eq!(through.json(), json!({ "agent": ME, "actor": "subtexture-ui" }));
         assert_eq!(me.json(), json!({ "agent": ME, "actor": null }));
+        assert_eq!(Caller::default().json(), Value::Null);
     }
 }
