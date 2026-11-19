@@ -181,11 +181,14 @@ impl Engines {
                 .post(format!("{base}/stores/{store_id}/sparql"))
                 .header("content-type", "application/sparql-query")
                 .body(query.to_string()),
-            // raveld accepts only a JSON body.
+            // The standard route, the same as pand's (raveld 0.9.12,
+            // 2026-11-19). Before that raveld took only a JSON body on a
+            // route of its own, and Syrinx carried a special case for it.
             Engine::Ravel => self
                 .http
-                .post(format!("{base}/souls/{store_id}/query"))
-                .json(&json!({ "query": query })),
+                .post(format!("{base}/stores/{store_id}/sparql"))
+                .header("content-type", "application/sparql-query")
+                .body(query.to_string()),
         };
         // The caller's own proof of identity goes on unchanged, so the
         // daemon can check who is asking for itself.

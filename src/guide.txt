@@ -33,7 +33,7 @@ Some names mean the same thing in every store. Use these first:
   subtexture:title         subtexture:description     subtexture:id
   subtexture:createdDate   subtexture:updatedDate     subtexture:relatedToId
 
-git-lex and pan answer them today. ravel does not yet (see KNOWN TODAY).
+All three stores answer them.
 Every store also has names of its own, such as pan:renderRequestDate.
 
 
@@ -78,15 +78,12 @@ EXAMPLES
         ?doc subtexture:updatedDate ?d . FILTER(?d >= "2026-11-19T00:00:00-08:00"^^xsd:dateTime) } }
     SERVICE <https://repolex.ai/ontology/ravel/> {
       SELECT (COUNT(?turn) AS ?turns) WHERE {
-        GRAPH ?g { ?turn ravel:timestamp ?ts } FILTER(?ts >= "2026-11-19T00:00:00-08:00"^^xsd:dateTime) } }
+        ?turn ravel:timestamp ?ts . FILTER(?ts >= "2026-11-19T00:00:00-08:00"^^xsd:dateTime) } }
   }
 
 
 KNOWN TODAY (things that will be lined up, and what to do until then)
 
-- ravel keeps everything in named graphs. A pattern sent to ravel needs
-  GRAPH ?g { ... } around it, as in example 5, or it returns nothing.
-- ravel does not answer the shared subtexture: names yet. Use ravel: names.
 - There is no shared name for "when it happened". It is
   pan:renderRequestDate for an image, ravel:timestamp for a turn, and
   subtexture:updatedDate or subtexture:createdDate for a document.
