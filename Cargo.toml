@@ -1,6 +1,6 @@
 [package]
 name = "syrinx"
-version = "0.8.2"
+version = "0.8.3"
 edition = "2021"
 description = "Syrinx — one address for the subtexture stack. Read-only. Asks gitlexd, pand and raveld about one agent and returns the answers, each labelled with the store it came from. Keeps no data."
 license = "Apache-2.0"
@@ -9,6 +9,10 @@ repository = "https://github.com/repolex-ai/syrinx"
 # Syrinx depends on NO engine's code. It reaches git-lex, Pan and ravel only
 # through their daemons' HTTP surfaces. Do not add a path dependency on one.
 [dependencies]
+# The code every engine of the stack shares for preparing a query. Syrinx uses
+# its parameter binder; it rewrites nothing itself (each store rewrites what
+# it is sent, against its own ontology).
+calamus = { git = "https://github.com/repolex-ai/calamus", rev = "09328b0" }
 anyhow = "1"
 axum = "0.8"
 # Checking an agent's signed token (RFC 7519, Ed25519). See src/access.rs.
