@@ -31,7 +31,13 @@ use spargebra::{Query, SparqlParser};
 /// Where a saved query's address, and a short document address, is rooted.
 pub const ADDRESS_ROOT: &str = "https://repolex.ai/";
 pub const GITLEX: &str = "https://repolex.ai/ontology/git-lex/";
-const NOW_GRAPH: &str = "https://repolex.ai/git-lex/NamedGraph/now";
+/// The graph of a git-lex store that holds how things stand now, written
+/// short. gitlexd reads a short address against the store's own root
+/// (git-lex d6feaca, 2026-11-19), which carries the squad and the store's
+/// name once that store has been rebuilt and is plain `https://repolex.ai/`
+/// until then. So the short form is right on both sides of that change, and
+/// a full address written here would be refused by a rebuilt store.
+const NOW_GRAPH: &str = "git-lex/NamedGraph/now";
 
 /// A word that can name a saved query or a kit: letters, digits, dashes and
 /// underscores. It is the only thing from a caller that is written into the
@@ -96,7 +102,7 @@ pub fn has_service(text: &str) -> Result<bool, String> {
 /// parameter. `only` narrows it to one name; both words have passed `is_name`.
 pub fn lookup(kit: Option<&str>, name: Option<&str>) -> String {
     let narrow = match (kit, name) {
-        (Some(k), Some(n)) => format!("FILTER(?q = <{ADDRESS_ROOT}{k}/Query/{n}>)"),
+        (Some(k), Some(n)) => format!("FILTER(?q = <{k}/Query/{n}>)"),
         (None, Some(n)) => format!("FILTER(STRENDS(STR(?q), \"/Query/{n}\"))"),
         _ => String::new(),
     };
@@ -138,9 +144,10 @@ pub fn gather(result: &serde_json::Value) -> Vec<Saved> {
     for row in result["results"]["bindings"].as_array().into_iter().flatten() {
         let (Some(iri), Some(sparql)) = (text(row, "q"), text(row, "sparql")) else { continue };
         let Some(name) = iri.strip_prefix(ADDRESS_ROOT).and_then(|rest| {
-            let mut parts = rest.split('/');
-            match (parts.next(), parts.next(), parts.next(), parts.next()) {
-                (Some(kit), Some("Query"), Some(name), None) if is_name(kit) && is_name(name) => Some(format!("{kit}/{name}")),
+            // `<kit>/Query/<name>`, alone or after the store's `<squad>/<user>/`.
+            let parts: Vec<&str> = rest.split('/').collect();
+            match parts.as_slice() {
+                [kit, "Query", name] | [_, _, kit, "Query", name] if is_name(kit) && is_name(name) => Some(format!("{kit}/{name}")),
                 _ => None,
             }
         }) else {
@@ -192,14 +199,18 @@ mod tests {
             row("https://repolex.ai/copia/Query/being-description", Some("being=sylkie")),
             row("https://repolex.ai/copia/Query/being-description", Some("lang")),
             row("https://repolex.ai/soul/Query/recent", None),
+            row("https://repolex.ai/7r1pl3f0rc3/m4xx/soul/Query/things", Some("kind:iri")),
+            row("https://repolex.ai/7r1pl3f0rc3/soul/Query/four-parts", None),
             row("https://elsewhere.example/soul/Query/recent", None),
             row("https://repolex.ai/soul/Note/recent", None),
         ] } });
         let found = gather(&result);
-        assert_eq!(found.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["copia/being-description", "soul/recent"]);
+        assert_eq!(found.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["copia/being-description", "soul/recent", "soul/things"]);
         assert_eq!(found[0].parameters, ["being=sylkie", "lang"]);
         assert!(is_name("being-description") && !is_name("a b") && !is_name("x\"y") && !is_name(""));
-        assert!(lookup(Some("copia"), Some("x")).contains("<https://repolex.ai/copia/Query/x>"));
+        // Addresses are written short: the store reads them against its own root.
+        let asked = lookup(Some("copia"), Some("x"));
+        assert!(asked.contains("FILTER(?q = <copia/Query/x>)") && asked.contains("GRAPH <git-lex/NamedGraph/now>") && !asked.contains("<https://repolex.ai/copia"), "{asked}");
         assert!(has_service("SELECT * WHERE { SERVICE <https://repolex.ai/ontology/pan/> { ?s ?p ?o } }").unwrap());
         assert!(!has_service("SELECT * WHERE { GRAPH ?g { ?s ?p ?o } }").unwrap());
     }
