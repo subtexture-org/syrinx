@@ -7,6 +7,13 @@
 //! public halves of every agent's key are in one file on the host, a JSON Web
 //! Key Set (RFC 7517) that git-lex writes: `~/.lex/identity/jwks.json`. Each
 //! key's `kid` is the agent's id, the full hash of its repo's first commit.
+//! Each key may also carry a `sub` member: the exact address a token signed
+//! by that key must give as its `sub` (git-lex, 2026-11-19, when an agent's
+//! address became its username and stopped being its first commit). Syrinx
+//! compares against that member and never builds the address itself, so an
+//! address can change again without a change here. A key with no `sub`
+//! member is one written before that day, and for it alone the old address
+//! (`AGENT_IRI` then the `kid`) is required. Agents switch one at a time.
 //!
 //! Nothing else in a request can say who is calling: not the path, not a
 //! body field, not another header.
@@ -22,8 +29,8 @@
 //!      allowed to choose it.
 //!   2. The header's `kid` only selects which listed key to try.
 //!   3. The signature is verified with that key.
-//!   4. `sub` must be the agent that key is listed for. The agent writes its
-//!      own token, so nothing it writes about itself is believed.
+//!   4. `sub` must be the address the key list gives for that key. The agent
+//!      writes its own token, so nothing it writes about itself is believed.
 //!   5. `iat` is not in the future, `exp` is in the future, and they are no
 //!      more than 24 hours apart. Together: no accepted token is good for
 //!      more than 24 hours from now.
@@ -66,7 +73,8 @@ pub const GRANT_TYP: &str = "grant+jwt";
 /// 2026-11-18): kept so the word has one home when it is.
 #[allow(dead_code)]
 pub const SCOPE: &str = "syrinx:read";
-/// How the ontology names an agent: this, then the agent's id.
+/// The address of an agent whose listed key carries no `sub` member: this,
+/// then the agent's id. Only used for such a key (see the top of this file).
 pub const AGENT_IRI: &str = "https://repolex.ai/soul/Soul/";
 
 /// Who is asking.
@@ -99,10 +107,25 @@ pub fn allow(_caller: &Caller, _agent: &Agent, _engine: Engine) -> Result<(), St
     Ok(())
 }
 
+/// One listed key: its public half, and the address its tokens must carry.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Key {
+    pub x: [u8; 32],
+    /// The key list's `sub` member. `None` for a key listed before 2026-11-19.
+    pub sub: Option<String>,
+}
+
+impl Key {
+    /// The only `sub` (and, in a grant, `iss`) accepted from this key.
+    fn address(&self, kid: &str) -> String {
+        self.sub.clone().unwrap_or_else(|| format!("{AGENT_IRI}{kid}"))
+    }
+}
+
 /// The host's list of agents' public keys, read from the file git-lex writes.
 pub struct Identity {
     path: PathBuf,
-    keys: RwLock<HashMap<String, [u8; 32]>>,
+    keys: RwLock<HashMap<String, Key>>,
 }
 
 impl Identity {
@@ -125,12 +148,12 @@ impl Identity {
         Ok(n)
     }
 
-    fn key(&self, kid: &str) -> Result<[u8; 32], String> {
+    fn key(&self, kid: &str) -> Result<Key, String> {
         if let Some(k) = self.keys.read().unwrap().get(kid) {
-            return Ok(*k);
+            return Ok(k.clone());
         }
         self.reload()?;
-        self.keys.read().unwrap().get(kid).copied().ok_or_else(|| format!("no agent on the key list has the id {kid}"))
+        self.keys.read().unwrap().get(kid).cloned().ok_or_else(|| format!("no agent on the key list has the id {kid}"))
     }
 
     /// For /health: where the list is and how many agents are on it.
@@ -156,12 +179,24 @@ impl Identity {
             let text = std::fs::read_to_string(&path).map_err(|e| format!("cannot read the list of grants at {}: {e}", path.display()))?;
             serde_json::from_str::<Value>(&text).map_err(|e| format!("{} is not JSON: {e}", path.display()))
         };
-        let proven = verify_caller(token, |kid| self.key(kid), grants, now)?;
+        // A refusal may come from a key list read before an agent's address
+        // changed, so the list is read again and the token checked once more
+        // before the refusal stands.
+        let proven = match verify_caller(token, |kid| self.key(kid), grants, now) {
+            Ok(p) => p,
+            Err(first) => {
+                let before = self.keys.read().unwrap().clone();
+                if self.reload().is_err() || *self.keys.read().unwrap() == before {
+                    return Err(first);
+                }
+                verify_caller(token, |kid| self.key(kid), grants, now)?
+            }
+        };
         Ok(Caller { agent: Some(proven.agent), actor: proven.actor, scope: proven.scope, authorization: Some(header.to_string()) })
     }
 }
 
-fn parse_jwks(text: &str) -> Result<HashMap<String, [u8; 32]>, String> {
+fn parse_jwks(text: &str) -> Result<HashMap<String, Key>, String> {
     let v: Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
     let list = v.get("keys").and_then(Value::as_array).ok_or("no \"keys\" list")?;
     let mut out = HashMap::new();
@@ -174,7 +209,13 @@ fn parse_jwks(text: &str) -> Result<HashMap<String, [u8; 32]>, String> {
         let (Some(kid), Some(x)) = (s("kid"), s("x")) else { continue };
         let bytes = URL_SAFE_NO_PAD.decode(x).map_err(|e| format!("key {kid}: {e}"))?;
         let bytes: [u8; 32] = bytes.try_into().map_err(|_| format!("key {kid} is not 32 bytes"))?;
-        out.insert(kid.to_string(), bytes);
+        // A `sub` member that is present but not text is a broken list, not an old one.
+        let sub = match k.get("sub") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(a)) if !a.is_empty() => Some(a.clone()),
+            Some(_) => return Err(format!("key {kid}: its \"sub\" member is not a non-empty string")),
+        };
+        out.insert(kid.to_string(), Key { x: bytes, sub });
     }
     Ok(out)
 }
@@ -244,7 +285,7 @@ fn audience(claims: &Value, what: &str) -> Result<(), String> {
 /// host's list of grants, and is only called for a service's token.
 pub fn verify_caller(
     token: &str,
-    key_for: impl Fn(&str) -> Result<[u8; 32], String>,
+    key_for: impl Fn(&str) -> Result<Key, String>,
     grants: impl Fn() -> Result<Value, String>,
     now: u64,
 ) -> Result<Proven, String> {
@@ -257,7 +298,7 @@ pub fn verify_caller(
 
 fn verify_service(
     outer: &Jwt<'_>,
-    key_for: impl Fn(&str) -> Result<[u8; 32], String>,
+    key_for: impl Fn(&str) -> Result<Key, String>,
     grants: impl Fn() -> Result<Value, String>,
     now: u64,
 ) -> Result<Proven, String> {
@@ -270,11 +311,12 @@ fn verify_service(
         return Err("what the token carries as its grant is not a grant".into());
     }
     let kid = g.header.get("kid").and_then(Value::as_str).ok_or("the grant names no key (no kid)")?;
-    VerifyingKey::from_bytes(&key_for(kid)?)
+    let listed = key_for(kid)?;
+    VerifyingKey::from_bytes(&listed.x)
         .map_err(|e| format!("the listed key for {kid} is not usable: {e}"))?
         .verify_strict(g.signed.as_bytes(), &g.signature)
         .map_err(|_| "the grant's signature does not match the listed key of the one it says granted it".to_string())?;
-    let grantor = format!("{AGENT_IRI}{kid}");
+    let grantor = listed.address(kid);
     if text(&g.claims, "sub").as_deref() != Some(grantor.as_str()) || text(&g.claims, "iss").as_deref() != Some(grantor.as_str()) {
         return Err("the grant says it is from a different identity than the one whose key signed it".into());
     }
@@ -334,7 +376,7 @@ fn verify_service(
 
 /// Check an identity's own token. Returns its id. `key_for` looks a `kid` up
 /// in the host's list.
-pub fn verify(token: &str, key_for: impl Fn(&str) -> Result<[u8; 32], String>, now: u64) -> Result<String, String> {
+pub fn verify(token: &str, key_for: impl Fn(&str) -> Result<Key, String>, now: u64) -> Result<String, String> {
     // 1. The signature type is fixed in `split`.
     let t = split(token, "token")?;
     if t.header.get("typ").and_then(Value::as_str) == Some(GRANT_TYP) {
@@ -342,12 +384,13 @@ pub fn verify(token: &str, key_for: impl Fn(&str) -> Result<[u8; 32], String>, n
     }
     // 2. kid selects the key and nothing more.
     let kid = t.header.get("kid").and_then(Value::as_str).ok_or("the token names no key (no kid)")?;
-    let key = VerifyingKey::from_bytes(&key_for(kid)?).map_err(|e| format!("the listed key for {kid} is not usable: {e}"))?;
+    let listed = key_for(kid)?;
+    let key = VerifyingKey::from_bytes(&listed.x).map_err(|e| format!("the listed key for {kid} is not usable: {e}"))?;
     // 3. The signature.
     key.verify_strict(t.signed.as_bytes(), &t.signature)
         .map_err(|_| "the signature does not match the listed key for this agent".to_string())?;
-    // 4. sub is the agent the key is listed for.
-    if t.claims.get("sub").and_then(Value::as_str) != Some(format!("{AGENT_IRI}{kid}").as_str()) {
+    // 4. sub is the address the key list gives for this key.
+    if t.claims.get("sub").and_then(Value::as_str) != Some(listed.address(kid).as_str()) {
         return Err("the token says it is a different agent than the one whose key signed it".into());
     }
     // 5. Times.
@@ -386,10 +429,10 @@ mod tests {
     }
 
     /// The host list: ME has key 1, OTHER has key 2.
-    fn list(kid: &str) -> Result<[u8; 32], String> {
+    fn list(kid: &str) -> Result<Key, String> {
         match kid {
-            ME => Ok(key(1).verifying_key().to_bytes()),
-            OTHER => Ok(key(2).verifying_key().to_bytes()),
+            ME => Ok(Key { x: key(1).verifying_key().to_bytes(), sub: None }),
+            OTHER => Ok(Key { x: key(2).verifying_key().to_bytes(), sub: None }),
             _ => Err(format!("no agent on the key list has the id {kid}")),
         }
     }
@@ -564,6 +607,82 @@ mod tests {
         assert!(refused(&service_token(&svc, ME, "subtexture-ui", &long, NOW, NOW + 60), listed(false, ME, 9)).contains("longer"));
         let ending = grant(&key(1), ME, &svc, "syrinx:read", NOW - 3 * DAY, NOW + 600);
         assert!(refused(&service_token(&svc, ME, "subtexture-ui", &ending, NOW, NOW + 3600), listed(false, ME, 9)).contains("outlives"));
+    }
+
+    /// git-lex, 2026-11-19: the address is whatever the key list's `sub`
+    /// member says. Before, during and after an agent's switch.
+    #[test]
+    fn the_address_is_the_one_the_key_list_gives() {
+        const NAMED: &str = "https://repolex.ai/soul/Soul/m4xx";
+        let old = format!("{AGENT_IRI}{ME}");
+        let switched = |kid: &str| match kid {
+            ME => Ok(Key { x: key(1).verifying_key().to_bytes(), sub: Some(NAMED.into()) }),
+            other => list(other),
+        };
+        let token = |sub: &str| sign(&key(1), header(ME), json!({ "iss": sub, "sub": sub, "aud": AUDIENCE, "iat": NOW, "exp": NOW + 60 }));
+
+        // Switched: the new address is accepted, and the id is still the first commit.
+        assert_eq!(verify(&token(NAMED), switched, NOW).unwrap(), ME);
+        // Switched: the old address is refused, and so is any other name.
+        assert!(verify(&token(&old), switched, NOW).unwrap_err().contains("different agent"));
+        assert!(verify(&token("https://repolex.ai/soul/Soul/w4r3z"), switched, NOW).unwrap_err().contains("different agent"));
+        // Not switched: the old address is accepted and the new one is not.
+        assert_eq!(verify(&token(&old), list, NOW).unwrap(), ME);
+        assert!(verify(&token(NAMED), list, NOW).unwrap_err().contains("different agent"));
+
+        // A grant and its service token follow the same rule.
+        let svc = key(9);
+        let x = URL_SAFE_NO_PAD.encode(svc.verifying_key().to_bytes());
+        let grant_as = |who: &str| sign(
+            &key(1),
+            json!({ "alg": "EdDSA", "typ": GRANT_TYP, "kid": ME }),
+            json!({ "iss": who, "sub": who, "aud": AUDIENCE, "iat": NOW - DAY, "exp": NOW + 89 * DAY, "jti": "g1", "service": "subtexture-ui",
+                    "scope": "syrinx:read", "cnf": { "jwk": { "kty": "OKP", "crv": "Ed25519", "x": x } } }),
+        );
+        let service_as = |who: &str, g: &str| sign(
+            &svc,
+            json!({ "alg": "EdDSA", "typ": "JWT" }),
+            json!({ "iss": "service:subtexture-ui", "sub": who, "act": { "sub": "subtexture-ui" }, "aud": AUDIENCE, "iat": NOW, "exp": NOW + 60, "grant": g }),
+        );
+        let acting = |t: &str| verify_caller(t, switched, || Ok(listed(false, ME, 9)), NOW);
+        let p = acting(&service_as(NAMED, &grant_as(NAMED))).unwrap();
+        assert_eq!((p.agent.as_str(), p.actor.as_deref()), (ME, Some("subtexture-ui")));
+        // A grant signed before the switch carries the old address and is refused.
+        assert!(acting(&service_as(NAMED, &grant_as(&old))).unwrap_err().contains("different identity"));
+        // A new grant, but the service's token still gives the old address.
+        assert!(acting(&service_as(&old, &grant_as(NAMED))).unwrap_err().contains("someone other"));
+    }
+
+    /// The key list is read again when a token is refused, so an agent that
+    /// switched while Syrinx was running is accepted without a restart.
+    #[test]
+    fn a_switch_made_while_running_is_picked_up() {
+        const NAMED: &str = "https://repolex.ai/soul/Soul/m4xx";
+        let dir = std::env::temp_dir().join(format!("syrinx-switch-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("jwks.json");
+        let x = URL_SAFE_NO_PAD.encode(key(1).verifying_key().to_bytes());
+        let write = |sub: Option<&str>| {
+            let mut k = json!({ "kty": "OKP", "crv": "Ed25519", "kid": ME, "x": x });
+            if let Some(s) = sub {
+                k["sub"] = json!(s);
+                k["username"] = json!("m4xx");
+            }
+            std::fs::write(&path, json!({ "keys": [k] }).to_string()).unwrap();
+        };
+        write(None);
+        let id = Identity::new(path.clone());
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+        let bearer = |sub: &str| format!("Bearer {}", sign(&key(1), header(ME), json!({ "iss": sub, "sub": sub, "aud": AUDIENCE, "iat": now, "exp": now + 60 })));
+        let old = format!("{AGENT_IRI}{ME}");
+        assert_eq!(id.caller(Some(&bearer(&old)), now).unwrap().agent.as_deref(), Some(ME));
+        assert!(id.caller(Some(&bearer(NAMED)), now).is_err());
+        write(Some(NAMED));
+        assert_eq!(id.caller(Some(&bearer(NAMED)), now).unwrap().agent.as_deref(), Some(ME));
+        assert!(id.caller(Some(&bearer(&old)), now).is_err());
+        // A `sub` member that is not text makes the whole list unusable, loudly.
+        assert!(parse_jwks(&json!({ "keys": [{ "kty": "OKP", "crv": "Ed25519", "kid": ME, "x": x, "sub": 7 }] }).to_string()).is_err());
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]

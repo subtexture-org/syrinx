@@ -135,8 +135,9 @@ gitlexd, pand and raveld so each can check it for itself.
 
 What is checked, in order: the signature type is Ed25519 and is not taken
 from the token; the token's key id selects one listed key; the signature
-verifies with that key; the token's subject is the agent that key is listed
-for; the token is not dated in the future, has not expired, and lasts no
+verifies with that key; the token's subject is exactly the address the key list gives for that key
+(its `sub` member; a key listed before 2026-11-19 has none, and for it the
+address is `https://repolex.ai/soul/Soul/` then the agent's id); the token is not dated in the future, has not expired, and lasts no
 more than 24 hours; and it is addressed to `subtexture`.
 
 ## Agent ids
