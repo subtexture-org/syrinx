@@ -58,6 +58,11 @@ pub struct StoreEntry {
     /// raveld: when it last mirrored the transcripts. pand reports nothing;
     /// its store is the original, not a copy of something else.
     pub as_of: Option<Value>,
+    /// The store's name as an address part (`m4xx`), when the daemon gives one.
+    pub username: Option<String>,
+    /// Where every address in the store starts
+    /// (`https://repolex.ai/7r1pl3f0rc3/m4xx/`), when the daemon gives it.
+    pub root: Option<String>,
 }
 
 #[derive(Debug)]
@@ -142,7 +147,16 @@ impl Engines {
                 Engine::Ravel => pick(&["last_sync", "last_error"]),
                 Engine::Pan => None,
             };
-            out.push(StoreEntry { id: id.to_ascii_lowercase(), name, as_of });
+            // Only gitlexd gives these (since 2026-11-19). pand's list also has
+            // a field called "root", and there it is the store's folder on
+            // disk, not an address, so the field is read per daemon and never
+            // by name alone.
+            let text = |key: &str| row.get(key).and_then(Value::as_str).filter(|v| !v.is_empty()).map(str::to_string);
+            let (username, root) = match e {
+                Engine::GitLex => (text("username"), text("root")),
+                Engine::Pan | Engine::Ravel => (None, None),
+            };
+            out.push(StoreEntry { id: id.to_ascii_lowercase(), name, as_of, username, root });
         }
         Ok(out)
     }

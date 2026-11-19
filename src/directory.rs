@@ -22,6 +22,13 @@ pub struct Agent {
     /// The full 40-character first-commit id, when gitlexd knows the agent.
     pub genesis: Option<String>,
     pub name: Option<String>,
+    /// The agent's name as it stands in addresses (`m4xx`): one lowercase
+    /// word, never all hexadecimal. Accepted wherever an id is.
+    pub username: Option<String>,
+    /// Engine name -> where every address in that store starts, for the
+    /// engines whose daemon says. A store that has not moved to an address
+    /// with its squad and name in it reports `https://repolex.ai/`.
+    pub roots: BTreeMap<Engine, String>,
     /// Engine name -> the store id as that engine's daemon spells it.
     pub stores: BTreeMap<Engine, String>,
     /// Engine name -> how current that store is, as its daemon reported it
@@ -57,6 +64,15 @@ pub enum ResolveError {
     Ambiguous,
 }
 
+impl Agent {
+    /// Where this agent's addresses start: the root its git-lex store
+    /// reports, since git-lex is where its documents are, or failing that
+    /// one any other engine reports. A caller's query is read against it.
+    pub fn root(&self) -> Option<&str> {
+        self.roots.get(&Engine::GitLex).or_else(|| self.roots.values().next()).map(String::as_str)
+    }
+}
+
 impl Directory {
     pub async fn load(engines: &Engines) -> Directory {
         let (lex, pan, ravel) = tokio::join!(
@@ -78,7 +94,17 @@ impl Directory {
                 Ok(entries) => {
                     state.stores = entries.len();
                     for entry in entries {
+                        let (username, root) = (entry.username.clone(), entry.root.clone());
+                        let short = entry.id.get(..SHORT).map(str::to_string);
                         dir.add(engine, entry.id, entry.name, entry.as_of);
+                        if let Some(agent) = short.and_then(|s| dir.agents.get_mut(&s)) {
+                            if agent.username.is_none() {
+                                agent.username = username;
+                            }
+                            if let Some(root) = root {
+                                agent.roots.entry(engine).or_insert(root);
+                            }
+                        }
                     }
                 }
                 Err(err) => {
@@ -104,6 +130,8 @@ impl Directory {
             id: short.clone(),
             genesis: None,
             name: None,
+            username: None,
+            roots: BTreeMap::new(),
             stores: BTreeMap::new(),
             as_of: BTreeMap::new(),
         });
@@ -138,8 +166,18 @@ impl Directory {
         self.agents.values().filter(|a| !self.collisions.contains(&a.id)).collect()
     }
 
-    /// Turn the id a caller sent into one agent, or refuse.
+    /// Turn the id or the name a caller sent into one agent, or refuse.
     pub fn resolve(&self, id: &str) -> Result<&Agent, ResolveError> {
+        // A name has a letter from g to z, so it is never mistaken for an id.
+        if calamus::names::is_name(id) {
+            let mut named = self.listed().into_iter().filter(|a| a.username.as_deref() == Some(id));
+            return match (named.next(), named.next()) {
+                (Some(agent), None) => Ok(agent),
+                (Some(_), Some(_)) => Err(ResolveError::Ambiguous),
+                _ if self.down().is_empty() => Err(ResolveError::Unknown),
+                _ => Err(ResolveError::CannotTell(self.down())),
+            };
+        }
         let id = id.to_ascii_lowercase();
         if id.len() < SHORT || id.len() > 40 || !is_hex(&id) {
             return Err(ResolveError::Malformed);
@@ -179,13 +217,30 @@ mod tests {
         d.add(Engine::GitLex, "b5f080a1bd3c1c143c7397f8835157363e990d7b".into(), Some("m4xx".into()), None);
         d.add(Engine::Ravel, "b5f080".into(), None, None);
         d.add(Engine::Pan, "000000".into(), None, None);
+        let me = d.agents.get_mut("b5f080").unwrap();
+        me.username = Some("m4xx".into());
+        me.roots.insert(Engine::GitLex, "https://repolex.ai/7r1pl3f0rc3/m4xx/".into());
         d
+    }
+
+    #[test]
+    fn a_name_resolves_like_an_id_and_is_never_read_as_one() {
+        let d = dir();
+        assert_eq!(d.resolve("m4xx").unwrap().id, "b5f080");
+        assert_eq!(d.resolve("m4xx").unwrap().root(), Some("https://repolex.ai/7r1pl3f0rc3/m4xx/"));
+        // Not a store's name, and not an id either.
+        assert!(matches!(d.resolve("s3lk13"), Err(ResolveError::Unknown)));
+        assert!(matches!(d.resolve("M4XX"), Err(ResolveError::Malformed)));
+        // A store whose daemon gives no root has none: nothing is made up.
+        assert_eq!(d.resolve("000000").unwrap().root(), None);
     }
 
     #[test]
     fn malformed_ids_are_refused() {
         let d = dir();
-        for bad in ["", "b5f08", "zzzzzz", "../../etc/passwd", "b5f080a1bd3c1c143c7397f8835157363e990d7b0"] {
+        // "zzzzzz" has the shape of a name now, so it is unknown and not malformed.
+        assert_eq!(d.resolve("zzzzzz").unwrap_err(), ResolveError::Unknown);
+        for bad in ["", "b5f08", "zz-zz", "../../etc/passwd", "b5f080a1bd3c1c143c7397f8835157363e990d7b0"] {
             assert_eq!(d.resolve(bad).unwrap_err(), ResolveError::Malformed, "{bad:?}");
         }
     }

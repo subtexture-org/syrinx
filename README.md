@@ -146,6 +146,27 @@ An agent's id is the id of the first commit in its repo. Syrinx accepts the
 first 6 characters, the full 40, or anything between, and checks whatever it
 is given against what the daemons list.
 
+
+### Names and short addresses
+
+An agent's name, as it stands in addresses (`m4xx`), is accepted wherever an
+id is: `/agents/m4xx/...`. A name always has a letter from g to z, so it is
+never read as an id. `/agents` and `/whoami` give it as `username`.
+
+Each agent also has `roots`: for every engine whose daemon says, where the
+addresses in that store start (`https://repolex.ai/7r1pl3f0rc3/m4xx/`). Only
+gitlexd says so today. A query sent to Syrinx is read against the agent's
+git-lex root, so a short address works:
+
+```sparql
+SELECT ?p ?o WHERE { SERVICE <https://repolex.ai/ontology/git-lex/> { <soul/Journal/day-8> ?p ?o } }
+```
+
+The stores are changing the shape of their addresses one engine at a time. If
+a block names an address under the agent's root and goes to a store that does
+not use that root, nothing there can match it. Syrinx says so in that block's
+entry in `sources`, as `note`.
+
 ## Routes
 
 | Method | Route | What it does |

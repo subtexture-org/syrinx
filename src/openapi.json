@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Syrinx",
-    "version": "0.8.4",
+    "version": "0.9.0",
     "license": {
       "name": "Apache-2.0",
       "identifier": "Apache-2.0"
@@ -2104,6 +2104,20 @@
               "string",
               "null"
             ]
+          },
+          "username": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The agent's name as it stands in addresses, such as `m4xx`. Accepted in place of an id on every `/agents/{id}` route."
+          },
+          "roots": {
+            "type": "object",
+            "description": "Engine name to where every address in that store starts, for the engines whose daemon says. A caller's short addresses are read against the git-lex root.",
+            "additionalProperties": {
+              "type": "string"
+            }
           },
           "stores": {
             "type": "object",

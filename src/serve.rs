@@ -373,7 +373,10 @@ async fn query_run(engines: Shared, caller: Caller, id: String, kit: Option<Stri
         q["sent"] = json!(sent);
         q
     };
-    let bound = saved::declarations(&query.parameters).and_then(|declared| saved::bind(&query.sparql, &declared, &given));
+    // A short address given as a value is read against the root of the store
+    // being asked. A store whose daemon gives no root is on the plain one.
+    let base = agent.root().unwrap_or(saved::ADDRESS_ROOT).to_string();
+    let bound = saved::declarations(&query.parameters, &base).and_then(|declared| saved::bind(&query.sparql, &declared, &given, &base));
     let bound = match bound {
         Ok(b) => b,
         Err(why) => return (StatusCode::BAD_REQUEST, Json(json!({ "error": why, "caller": caller.json(), "agent": agent, "query": describe(None) }))).into_response(),

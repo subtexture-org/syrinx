@@ -47,9 +47,9 @@ pub fn is_name(s: &str) -> bool {
 }
 
 /// Every declared parameter, in name order. A short address in a default is
-/// read against `ADDRESS_ROOT`.
-pub fn declarations(entries: &[String]) -> Result<Vec<Param>, String> {
-    calamus::bind::declarations(entries, ADDRESS_ROOT).map_err(|e| e.0)
+/// read against `base`: the root of the store the query is for.
+pub fn declarations(entries: &[String], base: &str) -> Result<Vec<Param>, String> {
+    calamus::bind::declarations(entries, base).map_err(|e| e.0)
 }
 
 fn param_json(p: &Param) -> serde_json::Value {
@@ -60,12 +60,12 @@ fn param_json(p: &Param) -> serde_json::Value {
 /// calamus, in the parsed query. A query that declares none and is given
 /// none comes back word for word. Syrinx sends text to the daemons, so the
 /// bound query is printed, and checked to read back.
-pub fn bind(text: &str, declared: &[Param], given: &[(String, String)]) -> Result<String, String> {
+pub fn bind(text: &str, declared: &[Param], given: &[(String, String)], base: &str) -> Result<String, String> {
     if declared.is_empty() && given.is_empty() {
         return Ok(text.to_string());
     }
     let mut query = SparqlParser::new().parse_query(text).map_err(|e| format!("The saved query does not parse: {e}"))?;
-    calamus::bind::bind(&mut query, declared, given, ADDRESS_ROOT).map_err(|e| e.0)?;
+    calamus::bind::bind(&mut query, declared, given, base).map_err(|e| e.0)?;
     let bound = query.to_string();
     SparqlParser::new().parse_query(&bound).map_err(|e| format!("With its parameters filled in, the query no longer parses ({e})"))?;
     Ok(bound)
@@ -128,7 +128,7 @@ pub struct Saved {
 
 impl Saved {
     pub fn json(&self) -> serde_json::Value {
-        let parameters = match declarations(&self.parameters) {
+        let parameters = match declarations(&self.parameters, ADDRESS_ROOT) {
             Ok(list) => serde_json::json!(list.iter().map(param_json).collect::<Vec<_>>()),
             Err(e) => serde_json::json!({ "error": e, "declared": self.parameters }),
         };
@@ -183,7 +183,7 @@ mod tests {
     #[test]
     fn a_query_with_no_parameters_comes_back_word_for_word() {
         let text = "SELECT * WHERE { ?s ?p ?o } # keep me";
-        assert_eq!(bind(text, &[], &[]).unwrap(), text);
+        assert_eq!(bind(text, &[], &[], ADDRESS_ROOT).unwrap(), text);
     }
 
     #[test]
@@ -216,11 +216,12 @@ mod tests {
     }
     #[test]
     fn calamus_binds_and_syrinx_prints_what_it_sends() {
-        let declared = declarations(&["being".into(), "doc:iri=<soul/Query/recent>".into()]).unwrap();
+        let root = "https://repolex.ai/7r1pl3f0rc3/m4xx/";
+        let declared = declarations(&["being".into(), "doc:iri=<soul/Query/recent>".into()], root).unwrap();
         let q = "SELECT ?d WHERE { ?b <http://e/name> ?being ; <http://e/desc> ?d ; <http://e/doc> ?doc }";
-        let bound = bind(q, &declared, &[("being".to_string(), "x\" } . ?s ?p ?o . { ?a ?b \"".to_string())]).unwrap();
-        assert!(!bound.contains("?being") && bound.contains("<https://repolex.ai/soul/Query/recent>"), "{bound}");
-        let e = bind(q, &declared, &[]).unwrap_err();
+        let bound = bind(q, &declared, &[("being".to_string(), "x\" } . ?s ?p ?o . { ?a ?b \"".to_string())], root).unwrap();
+        assert!(!bound.contains("?being") && bound.contains("<https://repolex.ai/7r1pl3f0rc3/m4xx/soul/Query/recent>"), "{bound}");
+        let e = bind(q, &declared, &[], root).unwrap_err();
         assert!(e.contains("'being' is missing"), "{e}");
     }
 

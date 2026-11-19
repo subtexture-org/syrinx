@@ -70,6 +70,8 @@ struct Call {
     ms: u128,
     reused: u32,
     query: String,
+    /// Something the caller should know about this block, or nothing.
+    note: Option<String>,
 }
 
 struct Handler {
@@ -119,6 +121,22 @@ fn block_text(pattern: &GraphPattern, base_iri: Option<&oxiri::Iri<String>>) -> 
 impl Handler {
     /// Send one block to its engine, and keep the answer for the rest of
     /// this request.
+    /// While stores change the shape of their addresses one engine at a
+    /// time, a block can name an address under this agent's root and be sent
+    /// to a store that does not use that root. Nothing there can match it,
+    /// and the answer would not say so. This says so.
+    fn other_root(&self, engine: Engine, text: &str) -> Option<String> {
+        let root = self.agent.root()?;
+        let theirs = self.agent.roots.get(&engine).map(String::as_str);
+        if theirs == Some(root) || !text.contains(&format!("<{root}")) {
+            return None;
+        }
+        Some(match theirs {
+            Some(theirs) => format!("this block names an address under {root}, and {}'s store for this agent starts its addresses with {theirs}, so that address matches nothing there", engine.daemon()),
+            None => format!("this block names an address under {root}, and {} does not say where its store's addresses start, so that address may match nothing there", engine.daemon()),
+        })
+    }
+
     async fn fetch(&self, engine: Engine, text: String) -> Result<Rows, String> {
         let started = Instant::now();
         let answer = ask(&self.engines, &self.dir, &self.caller, &self.agent, engine, &text).await;
@@ -138,6 +156,7 @@ impl Handler {
             rows: outcome.as_ref().map(|r| r.1.len()).unwrap_or(0),
             ms,
             reused: 0,
+            note: self.other_root(engine, &text),
             query: text.clone(),
         });
         self.cache.lock().unwrap().insert((engine, text), outcome.clone());
@@ -237,7 +256,16 @@ pub enum Outcome {
 /// Evaluate one federated query for one agent. Blocking: call it from
 /// `tokio::task::spawn_blocking`.
 pub fn run(engines: Arc<Engines>, dir: Arc<Directory>, agent: Agent, caller: Caller, rt: tokio::runtime::Handle, query: &str) -> Outcome {
-    let parsed = match SparqlParser::new().parse_query(query) {
+    // A short address (<soul/Note/x>) is read against the root of the store
+    // being asked, never the caller's (goodlux, 2026-11-18).
+    let parser = match agent.root() {
+        Some(root) => match SparqlParser::new().with_base_iri(root) {
+            Ok(p) => p,
+            Err(e) => return Outcome::BadQuery(format!("this agent's root address {root} is not usable: {e}")),
+        },
+        None => SparqlParser::new(),
+    };
+    let parsed = match parser.parse_query(query) {
         Ok(q) => q,
         Err(e) => return Outcome::BadQuery(e.to_string()),
     };
@@ -257,6 +285,9 @@ pub fn run(engines: Arc<Engines>, dir: Arc<Directory>, agent: Agent, caller: Cal
             s["ms"] = json!(c.ms);
             s["reused"] = json!(c.reused);
             s["sent"] = json!(c.query);
+            if let Some(note) = &c.note {
+                s["note"] = json!(note);
+            }
             s
         })
         .collect();
