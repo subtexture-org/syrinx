@@ -1,7 +1,8 @@
 SYRINX GUIDE: how to write a query
 
-Syrinx holds no data. It passes your SPARQL query to the stores that hold
-your data, and joins what comes back. You say which store each part of the
+Syrinx holds none of your data. It passes your SPARQL query to the stores
+that hold it, and joins what comes back. The one thing it keeps, in memory,
+is what each store says about its own named graphs (see FINDING STORES). You say which store each part of the
 query is for.
 
   syrinx sparql "<query>"        ask your own stores
@@ -16,7 +17,26 @@ Each store is named in a query by the address of its ontology:
   pan       images and video           SERVICE <https://repolex.ai/ontology/pan/> { ... }
   ravel     conversations and memory   SERVICE <https://repolex.ai/ontology/ravel/> { ... }
 
-A query with no SERVICE block reads nothing.
+A query with no SERVICE block asks no store.
+
+
+FINDING STORES
+
+Each store describes its named graphs: their kind, their owner and who may
+read them. Syrinx gathers those descriptions (never the contents). One
+store's descriptions are in one graph, named by that store's address:
+
+  PREFIX git-lex: <https://repolex.ai/ontology/git-lex/>
+  SELECT ?store ?g ?owner WHERE {
+    GRAPH ?store { ?g a git-lex:CurrentGraph ; git-lex:owner ?owner }
+  }
+
+To ask each store found, use its address as the SERVICE:
+
+  GRAPH ?store { ?g a git-lex:CurrentGraph ; git-lex:owner ?owner }
+  SERVICE ?store { ... }
+
+Ask only stores you may read. GET /health lists whose descriptions are held.
 
 
 SHARED NAMES

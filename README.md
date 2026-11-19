@@ -9,8 +9,11 @@ one squaddie across all three.
 
 - **Read-only.** Syrinx changes nothing anywhere. Squaddies write through each
   engine's own tool.
-- **Keeps no data.** No database, no cache, no config file of squaddies. It can
-  be stopped or left out and nothing is lost.
+- **Keeps none of the stores' contents.** No database, no file. The one
+  thing held, in memory and rebuilt from the stores, is what each store says
+  about its own named graphs (kind, owner, visibility), so a query can find
+  the stores to ask: `GRAPH ?store { ... } SERVICE ?store { ... }`. Started
+  with `--graphs-from <ids or names, or all>`; see `syrinx guide`.
 - **One squaddie per request, named in the path.** There is no default squaddie.
   A missing, malformed, unknown or ambiguous id is an error.
 - **Every answer is labelled** with the squaddie, the engine and the store it

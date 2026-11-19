@@ -29,7 +29,7 @@ use crate::access::Caller;
 use crate::directory::{Squaddie, Directory};
 use crate::engines::{Engine, Engines};
 use crate::serve::ask;
-use oxrdf::{Dataset, NamedNode, Variable};
+use oxrdf::{NamedNode, Variable};
 use serde_json::{json, Value};
 use sparesults::{QueryResultsFormat, QueryResultsParser, QueryResultsSerializer, QuerySolution, SliceQueryResultsParserOutput};
 use spareval::{DefaultServiceHandler, QueryEvaluator, QueryResults, QuerySolutionIter};
@@ -60,10 +60,11 @@ impl fmt::Display for ServiceError {
 
 impl std::error::Error for ServiceError {}
 
-type Rows = Arc<(Arc<[Variable]>, Vec<QuerySolution>)>;
+pub(crate) type Rows = Arc<(Arc<[Variable]>, Vec<QuerySolution>)>;
 
 /// One SERVICE block that was sent to a daemon, for the answer's `sources`.
 struct Call {
+    id: String,
     engine: Engine,
     summary: Value,
     rows: usize,
@@ -80,7 +81,7 @@ struct Handler {
     squaddie: Squaddie,
     caller: Caller,
     rt: tokio::runtime::Handle,
-    cache: Mutex<HashMap<(Engine, String), Result<Rows, String>>>,
+    cache: Mutex<HashMap<(String, Engine, String), Result<Rows, String>>>,
     calls: Arc<Mutex<Vec<Call>>>,
 }
 
@@ -93,22 +94,30 @@ impl DefaultServiceHandler for Handler {
         pattern: &GraphPattern,
         base_iri: Option<&oxiri::Iri<String>>,
     ) -> Result<QuerySolutionIter<'static>, ServiceError> {
-        let engine = engine_for(service_name.as_str()).ok_or_else(|| {
-            ServiceError(format!(
-                "SERVICE <{}> is not one of this squaddie's stores. Syrinx answers SERVICE <https://repolex.ai/ontology/git-lex/>, <https://repolex.ai/ontology/pan/> and <https://repolex.ai/ontology/ravel/>, for the squaddie in the request path, and never sends a query to any other address",
-                service_name.as_str()
-            ))
-        })?;
+        // An engine's namespace means that engine's store for the squaddie in
+        // the request path. A store's own address (the name of its graph in
+        // the graph of graphs) means that store, whoever's it is.
+        let name = service_name.as_str();
+        let (squaddie, engine) = if let Some(engine) = engine_for(name) {
+            (self.squaddie.clone(), engine)
+        } else if let Some((id, engine)) = self.engines.graphs.store_of(name) {
+            let found = self.dir.resolve(&id).map_err(|_| ServiceError(format!("SERVICE <{name}> names a store of {id}, and no daemon lists exactly one squaddie by that id")))?;
+            (found.clone(), engine)
+        } else {
+            return Err(ServiceError(format!(
+                "SERVICE <{name}> is not a store Syrinx knows. Syrinx answers SERVICE <https://repolex.ai/ontology/git-lex/>, <https://repolex.ai/ontology/pan/> and <https://repolex.ai/ontology/ravel/> for the squaddie in the request path, and a store's own address as the graph of graphs gives it (GRAPH ?store {{ ... }} SERVICE ?store {{ ... }}). It never sends a query to any other address"
+            )));
+        };
         let text = block_text(pattern, base_iri);
-        let key = (engine, text.clone());
+        let key = (squaddie.id.clone(), engine, text.clone());
 
         if let Some(hit) = self.cache.lock().unwrap().get(&key).cloned() {
-            if let Some(c) = self.calls.lock().unwrap().iter_mut().find(|c| c.engine == engine && c.query == text) {
+            if let Some(c) = self.calls.lock().unwrap().iter_mut().find(|c| c.id == squaddie.id && c.engine == engine && c.query == text) {
                 c.reused += 1;
             }
             return hit.map(iter_of).map_err(ServiceError);
         }
-        let outcome = self.rt.block_on(self.fetch(engine, text));
+        let outcome = self.rt.block_on(self.fetch(&squaddie, engine, text));
         outcome.map(iter_of).map_err(ServiceError)
     }
 }
@@ -125,9 +134,9 @@ impl Handler {
     /// time, a block can name an address under this squaddie's root and be sent
     /// to a store that does not use that root. Nothing there can match it,
     /// and the answer would not say so. This says so.
-    fn other_root(&self, engine: Engine, text: &str) -> Option<String> {
-        let root = self.squaddie.root()?;
-        let theirs = self.squaddie.roots.get(&engine).map(String::as_str);
+    fn other_root(&self, squaddie: &Squaddie, engine: Engine, text: &str) -> Option<String> {
+        let root = squaddie.root()?;
+        let theirs = squaddie.roots.get(&engine).map(String::as_str);
         if theirs == Some(root) || !text.contains(&format!("<{root}")) {
             return None;
         }
@@ -137,9 +146,9 @@ impl Handler {
         })
     }
 
-    async fn fetch(&self, engine: Engine, text: String) -> Result<Rows, String> {
+    async fn fetch(&self, squaddie: &Squaddie, engine: Engine, text: String) -> Result<Rows, String> {
         let started = Instant::now();
-        let answer = ask(&self.engines, &self.dir, &self.caller, &self.squaddie, engine, &text).await;
+        let answer = ask(&self.engines, &self.dir, &self.caller, squaddie, engine, &text).await;
         let ms = started.elapsed().as_millis();
         let outcome: Result<Rows, String> = match (&answer.result, answer.status) {
             (Some(v), "ok") => parse(v).map_err(|e| format!("{} answered in a shape that is not SPARQL results: {e}", engine.daemon())),
@@ -151,15 +160,16 @@ impl Handler {
             )),
         };
         self.calls.lock().unwrap().push(Call {
+            id: squaddie.id.clone(),
             engine,
             summary: answer.summary(),
             rows: outcome.as_ref().map(|r| r.1.len()).unwrap_or(0),
             ms,
             reused: 0,
-            note: self.other_root(engine, &text),
+            note: self.other_root(squaddie, engine, &text),
             query: text.clone(),
         });
-        self.cache.lock().unwrap().insert((engine, text), outcome.clone());
+        self.cache.lock().unwrap().insert((squaddie.id.clone(), engine, text), outcome.clone());
         outcome
     }
 
@@ -194,7 +204,7 @@ impl Handler {
         }
         self.rt.block_on(futures_util::future::join_all(per_engine.into_iter().map(|(engine, texts)| async move {
             for text in texts {
-                let _ = self.fetch(engine, text).await;
+                let _ = self.fetch(&self.squaddie, engine, text).await;
             }
         })));
     }
@@ -228,13 +238,56 @@ fn services(p: &GraphPattern, base: Option<&oxiri::Iri<String>>, out: &mut Vec<(
     }
 }
 
+/// A SERVICE whose address is a variable has to be run once per row found so
+/// far, or the evaluator reaches it not knowing which store to call
+/// ("the variable encoding the service name is unbound"; tested against
+/// oxigraph 0.5.9, 2026-11-19). The caller writes the plain standard form,
+///
+///   { GRAPH ?store { ... }  SERVICE ?store { ... } }
+///
+/// and this turns that join into LATERAL (SPARQL proposal SEP-0006, which
+/// the evaluator supports), whichever side the SERVICE was written on.
+fn lateral(p: &mut GraphPattern) {
+    use spargebra::term::NamedNodePattern;
+    let by_variable = |x: &GraphPattern| matches!(x, GraphPattern::Service { name: NamedNodePattern::Variable(_), .. });
+    match p {
+        GraphPattern::Join { left, right } => {
+            lateral(left);
+            lateral(right);
+            if by_variable(left) && !by_variable(right) {
+                std::mem::swap(left, right);
+            }
+            if by_variable(right) {
+                let empty = || Box::new(GraphPattern::Bgp { patterns: Vec::new() });
+                let (l, r) = (std::mem::replace(left, empty()), std::mem::replace(right, empty()));
+                *p = GraphPattern::Lateral { left: l, right: r };
+            }
+        }
+        GraphPattern::Union { left, right } | GraphPattern::Minus { left, right } | GraphPattern::LeftJoin { left, right, .. } | GraphPattern::Lateral { left, right } => {
+            lateral(left);
+            lateral(right);
+        }
+        GraphPattern::Filter { inner, .. }
+        | GraphPattern::Graph { inner, .. }
+        | GraphPattern::Extend { inner, .. }
+        | GraphPattern::OrderBy { inner, .. }
+        | GraphPattern::Project { inner, .. }
+        | GraphPattern::Distinct { inner }
+        | GraphPattern::Reduced { inner }
+        | GraphPattern::Slice { inner, .. }
+        | GraphPattern::Group { inner, .. }
+        | GraphPattern::Service { inner, .. } => lateral(inner),
+        _ => {}
+    }
+}
+
 fn iter_of(rows: Rows) -> QuerySolutionIter<'static> {
     let vars = Arc::clone(&rows.0);
     let n = rows.1.len();
     QuerySolutionIter::new(Arc::clone(&vars), (0..n).map(move |i| Ok(QuerySolution::from((Arc::clone(&vars), rows.1[i].values().to_vec())))))
 }
 
-fn parse(v: &Value) -> Result<Rows, String> {
+pub(crate) fn parse(v: &Value) -> Result<Rows, String> {
     let bytes = serde_json::to_vec(v).map_err(|e| e.to_string())?;
     match QueryResultsParser::from_format(QueryResultsFormat::Json).for_slice(&bytes).map_err(|e| e.to_string())? {
         SliceQueryResultsParserOutput::Solutions(p) => {
@@ -265,16 +318,19 @@ pub fn run(engines: Arc<Engines>, dir: Arc<Directory>, squaddie: Squaddie, calle
         },
         None => SparqlParser::new(),
     };
-    let parsed = match parser.parse_query(query) {
+    let mut parsed = match parser.parse_query(query) {
         Ok(q) => q,
         Err(e) => return Outcome::BadQuery(e.to_string()),
     };
+    match &mut parsed {
+        Query::Select { pattern, .. } | Query::Construct { pattern, .. } | Query::Describe { pattern, .. } | Query::Ask { pattern, .. } => lateral(pattern),
+    }
+    let graphs = engines.graphs.snapshot();
     let calls = Arc::new(Mutex::new(Vec::new()));
     let handler = Handler { engines, dir, squaddie, caller, rt, cache: Mutex::new(HashMap::new()), calls: Arc::clone(&calls) };
     handler.ask_ahead(&parsed);
     let evaluator = QueryEvaluator::new().with_default_service_handler(handler);
-    let empty = Dataset::new();
-    let evaluated = evaluator.prepare(&parsed).execute(&empty).map_err(|e| e.to_string()).and_then(render);
+    let evaluated = evaluator.prepare(&parsed).execute(&graphs.dataset).map_err(|e| e.to_string()).and_then(render);
     let sources = calls
         .lock()
         .unwrap()
@@ -326,6 +382,27 @@ fn render(results: QueryResults<'_>) -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use oxrdf::Dataset;
+
+    fn after_lateral(q: &str) -> String {
+        let mut parsed = SparqlParser::new().parse_query(q).unwrap();
+        if let Query::Select { pattern, .. } = &mut parsed {
+            lateral(pattern);
+        }
+        parsed.to_string()
+    }
+
+    #[test]
+    fn a_service_named_by_a_variable_is_run_once_per_row() {
+        let first = after_lateral("SELECT * WHERE { GRAPH ?s { ?g a <http://e/G> } SERVICE ?s { ?m a <http://e/M> } }");
+        assert!(first.contains("LATERAL"), "{first}");
+        // Written the other way round, the store-finding part still comes first.
+        let second = after_lateral("SELECT * WHERE { SERVICE ?s { ?m a <http://e/M> } GRAPH ?s { ?g a <http://e/G> } }");
+        assert!(second.find("GRAPH").unwrap() < second.find("LATERAL").unwrap(), "{second}");
+        // A SERVICE with a fixed address is left exactly as written.
+        let fixed = after_lateral("SELECT * WHERE { ?g a <http://e/G> SERVICE <https://repolex.ai/ontology/pan/> { ?m a <http://e/M> } }");
+        assert!(!fixed.contains("LATERAL"), "{fixed}");
+    }
 
     #[test]
     fn only_the_three_engines_are_a_service() {

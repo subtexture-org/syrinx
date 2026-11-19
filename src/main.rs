@@ -7,6 +7,7 @@ mod access;
 mod directory;
 mod engines;
 mod federate;
+mod graphs;
 mod serve;
 
 #[derive(Parser)]
@@ -52,6 +53,10 @@ enum Commands {
         /// Default: ~/.lex/identity/jwks.json
         #[arg(long, env = "SYRINX_IDENTITY_KEYS")]
         identity_keys: Option<std::path::PathBuf>,
+        /// Whose stores to ask for the descriptions of their named graphs:
+        /// ids or names separated by commas, or `all`. Empty: nobody's.
+        #[arg(long, env = "SYRINX_GRAPHS_FROM", value_delimiter = ',')]
+        graphs_from: Vec<String>,
         #[command(flatten)]
         daemons: Daemons,
     },
@@ -105,11 +110,11 @@ fn main() -> anyhow::Result<()> {
 
     let rt = tokio::runtime::Runtime::new()?;
     match Cli::parse().command {
-        Commands::Serve { port, bind, identity_keys, daemons } => {
+        Commands::Serve { port, bind, identity_keys, graphs_from, daemons } => {
             let keys = identity_keys.unwrap_or_else(|| {
                 std::path::PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".lex/identity/jwks.json")
             });
-            rt.block_on(serve::serve(&bind, port, daemons.engines()?, access::Identity::new(keys)))
+            rt.block_on(serve::serve(&bind, port, daemons.engines()?, access::Identity::new(keys), graphs_from))
         }
         Commands::Sparql { args, engine, json, syrinx, timeout } => {
             let ok = rt.block_on(sparql(args, engine, json, &syrinx, timeout))?;

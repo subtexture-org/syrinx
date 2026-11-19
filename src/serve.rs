@@ -163,6 +163,7 @@ async fn health(State(engines): State<Shared>, Extension(identity): Extension<Ar
         "identity": identity.status(),
         "squaddies": dir.listed().len(),
         "engines": dir.engines,
+        "graphs": engines.graphs.status(),
     }))
 }
 
@@ -264,8 +265,9 @@ async fn run_federated(engines: &Shared, caller: &Caller, dir: Directory, squadd
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, json!({ "error": format!("the query stopped unexpectedly: {e}") })),
         Ok(federate::Outcome::BadQuery(why)) => (StatusCode::BAD_REQUEST, json!({ "error": format!("not a SPARQL query: {why}") })),
         Ok(federate::Outcome::Ran { result, error, sources }) => {
-            let note = (sources.is_empty() && error.is_none()).then_some(
-                "this query has no SERVICE block, so it read nothing. Syrinx holds no data: put each part inside SERVICE <https://repolex.ai/ontology/git-lex/>, <https://repolex.ai/ontology/pan/> or <https://repolex.ai/ontology/ravel/>",
+            let no_rows = result.as_ref().map(|r| bindings(&Some(r.clone())).is_empty()).unwrap_or(true);
+            let note = (sources.is_empty() && error.is_none() && no_rows).then_some(
+                "this query asked no store and found nothing. Outside a SERVICE block Syrinx holds only the stores' descriptions of their named graphs (GRAPH ?store { ... }). To read a store, put that part inside SERVICE <https://repolex.ai/ontology/git-lex/>, <https://repolex.ai/ontology/pan/> or <https://repolex.ai/ontology/ravel/>",
             );
             let status = if error.is_some() { StatusCode::BAD_GATEWAY } else { StatusCode::OK };
             (
@@ -645,8 +647,22 @@ pub fn router(engines: Engines, identity: Identity) -> Router {
         .layer(Extension(Arc::new(identity)))
 }
 
-pub async fn serve(bind: &str, port: u16, engines: Engines, identity: Identity) -> anyhow::Result<()> {
+pub async fn serve(bind: &str, port: u16, engines: Engines, identity: Identity, graphs_from: Vec<String>) -> anyhow::Result<()> {
     let addr = format!("{bind}:{port}");
+    engines.graphs.set_base(format!("http://{addr}"));
+    if graphs_from.is_empty() {
+        tracing::info!("graph of graphs: not gathering (no --graphs-from)");
+    } else {
+        // Gathered now, and again every 15 minutes: a store's graphs change
+        // rarely, and a restart is not needed to see a new one.
+        let e = engines.clone();
+        tokio::spawn(async move {
+            loop {
+                crate::graphs::gather(&e, &graphs_from).await;
+                tokio::time::sleep(std::time::Duration::from_secs(900)).await;
+            }
+        });
+    }
     let listener = tokio::net::TcpListener::bind(&addr).await?;
     tracing::info!(
         "syrinx listening on http://{addr}; gitlexd {}, pand {}, raveld {}",
