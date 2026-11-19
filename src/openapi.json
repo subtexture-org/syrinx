@@ -2,12 +2,12 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Syrinx",
-    "version": "0.10.0",
+    "version": "0.11.0",
     "license": {
       "name": "Apache-2.0",
       "identifier": "Apache-2.0"
     },
-    "description": "One address for the Subtexture stack. Read-only. Asks gitlexd, pand and raveld about one agent and returns the answers, each labelled with the agent, the engine and the store it came from. Keeps no data. Every request names its agent in the path; there is no default agent. An agent may prove who it is with `Authorization: Bearer <token>`, the token `git lex identity token` prints. With no header the request is answered and `caller` is null. A token that fails the check is refused with 401."
+    "description": "One address for the Subtexture stack. Read-only. Asks gitlexd, pand and raveld about one squaddie and returns the answers, each labelled with the squaddie, the engine and the store it came from. Keeps no data. Every request names its squaddie in the path; there is no default squaddie. A squaddie may prove who it is with `Authorization: Bearer <token>`, the token `git lex identity token` prints. With no header the request is answered and `caller` is null. A token that fails the check is refused with 401."
   },
   "servers": [
     {
@@ -33,7 +33,7 @@
                     "version": {
                       "type": "string"
                     },
-                    "agents": {
+                    "squaddies": {
                       "type": "integer"
                     },
                     "engines": {
@@ -71,7 +71,7 @@
                         "keys_file": {
                           "type": "string"
                         },
-                        "agents_with_a_key": {
+                        "squaddies_with_a_key": {
                           "type": "integer"
                         },
                         "error": {
@@ -93,22 +93,22 @@
         }
       }
     },
-    "/agents": {
+    "/squad": {
       "get": {
-        "operationId": "listAgents",
-        "summary": "Every agent, and which engines hold a store for it",
+        "operationId": "listSquad",
+        "summary": "Every squaddie, and which engines hold a store for it",
         "responses": {
           "200": {
-            "description": "The agents the daemons list right now.",
+            "description": "The squaddies the daemons list right now.",
             "content": {
               "application/json": {
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "agents": {
+                    "squad": {
                       "type": "array",
                       "items": {
-                        "$ref": "#/components/schemas/Agent"
+                        "$ref": "#/components/schemas/Squaddie"
                       }
                     }
                   }
@@ -122,10 +122,10 @@
         }
       }
     },
-    "/agents/{id}": {
+    "/squad/{id}": {
       "get": {
-        "operationId": "getAgent",
-        "summary": "One agent",
+        "operationId": "getSquaddie",
+        "summary": "One squaddie",
         "parameters": [
           {
             "name": "id",
@@ -135,19 +135,19 @@
               "type": "string",
               "pattern": "^[0-9a-f]{6,40}$"
             },
-            "description": "The agent's id: the id of the first commit in its repo. The first 6 characters, all 40, or anything between."
+            "description": "The squaddie's id: the id of the first commit in its repo. The first 6 characters, all 40, or anything between."
           }
         ],
         "responses": {
           "200": {
-            "description": "The agent.",
+            "description": "The squaddie.",
             "content": {
               "application/json": {
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "agent": {
-                      "$ref": "#/components/schemas/Agent"
+                    "squaddie": {
+                      "$ref": "#/components/schemas/Squaddie"
                     },
                     "engines": {
                       "type": "object"
@@ -168,7 +168,7 @@
             }
           },
           "404": {
-            "description": "No daemon lists that agent.",
+            "description": "No daemon lists that squaddie.",
             "content": {
               "application/json": {
                 "schema": {
@@ -178,7 +178,7 @@
             }
           },
           "409": {
-            "description": "The id matches more than one agent.",
+            "description": "The id matches more than one squaddie.",
             "content": {
               "application/json": {
                 "schema": {
@@ -188,7 +188,7 @@
             }
           },
           "503": {
-            "description": "The agent was not found and a daemon was down, so it cannot be ruled out.",
+            "description": "The squaddie was not found and a daemon was down, so it cannot be ruled out.",
             "content": {
               "application/json": {
                 "schema": {
@@ -203,10 +203,10 @@
         }
       }
     },
-    "/agents/{id}/{engine}/sparql": {
+    "/squad/{id}/{engine}/sparql": {
       "post": {
         "operationId": "sparqlOneStore",
-        "summary": "One SPARQL question to one of the agent's stores",
+        "summary": "One SPARQL question to one of the squaddie's stores",
         "description": "The query is sent to that engine as written. Each engine has its own named graphs and vocabulary: ravel needs `GRAPH ?g { ... }`; git-lex current facts are in `GRAPH <https://repolex.ai/git-lex/NamedGraph/now>`.",
         "parameters": [
           {
@@ -217,7 +217,7 @@
               "type": "string",
               "pattern": "^[0-9a-f]{6,40}$"
             },
-            "description": "The agent's id: the id of the first commit in its repo. The first 6 characters, all 40, or anything between."
+            "description": "The squaddie's id: the id of the first commit in its repo. The first 6 characters, all 40, or anything between."
           },
           {
             "name": "engine",
@@ -273,7 +273,7 @@
             }
           },
           "400": {
-            "description": "`bad_query`: the engine rejected the SPARQL. Or an agent id error.",
+            "description": "`bad_query`: the engine rejected the SPARQL. Or a squaddie id error.",
             "content": {
               "application/json": {
                 "schema": {
@@ -293,7 +293,7 @@
             }
           },
           "404": {
-            "description": "`no_store`: that engine has no store for this agent. Or no such agent.",
+            "description": "`no_store`: that engine has no store for this squaddie. Or no such squaddie.",
             "content": {
               "application/json": {
                 "schema": {
@@ -303,7 +303,7 @@
             }
           },
           "409": {
-            "description": "The id matches more than one agent.",
+            "description": "The id matches more than one squaddie.",
             "content": {
               "application/json": {
                 "schema": {
@@ -338,7 +338,7 @@
         }
       }
     },
-    "/agents/{id}/query": {
+    "/squad/{id}/query": {
       "post": {
         "operationId": "sparqlPerEngine",
         "summary": "One SPARQL question per engine, answered together",
@@ -351,7 +351,7 @@
               "type": "string",
               "pattern": "^[0-9a-f]{6,40}$"
             },
-            "description": "The agent's id: the id of the first commit in its repo. The first 6 characters, all 40, or anything between."
+            "description": "The squaddie's id: the id of the first commit in its repo. The first 6 characters, all 40, or anything between."
           }
         ],
         "requestBody": {
@@ -386,14 +386,14 @@
         },
         "responses": {
           "200": {
-            "description": "200 whenever the agent is known; read each answer's `status`.",
+            "description": "200 whenever the squaddie is known; read each answer's `status`.",
             "content": {
               "application/json": {
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "agent": {
-                      "$ref": "#/components/schemas/Agent"
+                    "squaddie": {
+                      "$ref": "#/components/schemas/Squaddie"
                     },
                     "answers": {
                       "type": "array",
@@ -420,7 +420,7 @@
             }
           },
           "404": {
-            "description": "No daemon lists that agent.",
+            "description": "No daemon lists that squaddie.",
             "content": {
               "application/json": {
                 "schema": {
@@ -430,7 +430,7 @@
             }
           },
           "409": {
-            "description": "The id matches more than one agent.",
+            "description": "The id matches more than one squaddie.",
             "content": {
               "application/json": {
                 "schema": {
@@ -440,7 +440,7 @@
             }
           },
           "503": {
-            "description": "The agent was not found and a daemon was down, so it cannot be ruled out.",
+            "description": "The squaddie was not found and a daemon was down, so it cannot be ruled out.",
             "content": {
               "application/json": {
                 "schema": {
@@ -455,11 +455,11 @@
         }
       }
     },
-    "/agents/{id}/sparql": {
+    "/squad/{id}/sparql": {
       "post": {
         "operationId": "sparqlFederated",
         "summary": "One SPARQL question with SERVICE blocks, one block per engine, joined by Syrinx (trial)",
-        "description": "SPARQL 1.1 Federated Query. The service names are the engines' ontology namespaces: `<https://repolex.ai/ontology/git-lex/>`, `<https://repolex.ai/ontology/pan/>`, `<https://repolex.ai/ontology/ravel/>`. Each block goes to that engine's store for the agent in the path. Rows found in one block are not passed into the next, so bound every block yourself.",
+        "description": "SPARQL 1.1 Federated Query. The service names are the engines' ontology namespaces: `<https://repolex.ai/ontology/git-lex/>`, `<https://repolex.ai/ontology/pan/>`, `<https://repolex.ai/ontology/ravel/>`. Each block goes to that engine's store for the squaddie in the path. Rows found in one block are not passed into the next, so bound every block yourself.",
         "externalDocs": {
           "url": "https://www.w3.org/TR/sparql11-federated-query/"
         },
@@ -472,7 +472,7 @@
               "type": "string",
               "pattern": "^[0-9a-f]{6,40}$"
             },
-            "description": "The agent's id: the id of the first commit in its repo. The first 6 characters, all 40, or anything between."
+            "description": "The squaddie's id: the id of the first commit in its repo. The first 6 characters, all 40, or anything between."
           }
         ],
         "requestBody": {
@@ -511,8 +511,8 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "agent": {
-                      "$ref": "#/components/schemas/Agent"
+                    "squaddie": {
+                      "$ref": "#/components/schemas/Squaddie"
                     },
                     "status": {
                       "type": "string"
@@ -567,7 +567,7 @@
             }
           },
           "400": {
-            "description": "The text is not a SPARQL query, or an agent id error.",
+            "description": "The text is not a SPARQL query, or a squaddie id error.",
             "content": {
               "application/json": {
                 "schema": {
@@ -577,7 +577,7 @@
             }
           },
           "404": {
-            "description": "No daemon lists that agent.",
+            "description": "No daemon lists that squaddie.",
             "content": {
               "application/json": {
                 "schema": {
@@ -587,7 +587,7 @@
             }
           },
           "409": {
-            "description": "The id matches more than one agent.",
+            "description": "The id matches more than one squaddie.",
             "content": {
               "application/json": {
                 "schema": {
@@ -597,7 +597,7 @@
             }
           },
           "503": {
-            "description": "The agent was not found and a daemon was down, so it cannot be ruled out.",
+            "description": "The squaddie was not found and a daemon was down, so it cannot be ruled out.",
             "content": {
               "application/json": {
                 "schema": {
@@ -612,7 +612,7 @@
         }
       }
     },
-    "/agents/{id}/turns-near-images": {
+    "/squad/{id}/turns-near-images": {
       "get": {
         "operationId": "turnsNearImages",
         "summary": "Pan's most recently requested images, each with ravel's conversation turns from within N minutes",
@@ -626,7 +626,7 @@
               "type": "string",
               "pattern": "^[0-9a-f]{6,40}$"
             },
-            "description": "The agent's id: the id of the first commit in its repo. The first 6 characters, all 40, or anything between."
+            "description": "The squaddie's id: the id of the first commit in its repo. The first 6 characters, all 40, or anything between."
           },
           {
             "name": "minutes",
@@ -668,8 +668,8 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "agent": {
-                      "$ref": "#/components/schemas/Agent"
+                    "squaddie": {
+                      "$ref": "#/components/schemas/Squaddie"
                     },
                     "note": {
                       "type": "string"
@@ -702,7 +702,7 @@
                             "items": {
                               "type": "object",
                               "properties": {
-                                "agent": {
+                                "squaddie": {
                                   "type": "string"
                                 },
                                 "engine": {
@@ -729,7 +729,7 @@
                           "more_turns_not_shown": {
                             "type": "integer"
                           },
-                          "agent": {
+                          "squaddie": {
                             "type": "string"
                           },
                           "engine": {
@@ -766,7 +766,7 @@
             }
           },
           "404": {
-            "description": "No daemon lists that agent.",
+            "description": "No daemon lists that squaddie.",
             "content": {
               "application/json": {
                 "schema": {
@@ -776,7 +776,7 @@
             }
           },
           "409": {
-            "description": "The id matches more than one agent.",
+            "description": "The id matches more than one squaddie.",
             "content": {
               "application/json": {
                 "schema": {
@@ -786,7 +786,7 @@
             }
           },
           "503": {
-            "description": "The agent was not found and a daemon was down, so it cannot be ruled out.",
+            "description": "The squaddie was not found and a daemon was down, so it cannot be ruled out.",
             "content": {
               "application/json": {
                 "schema": {
@@ -830,10 +830,10 @@
                     "caller": {
                       "$ref": "#/components/schemas/Caller"
                     },
-                    "agent": {
+                    "squaddie": {
                       "oneOf": [
                         {
-                          "$ref": "#/components/schemas/Agent"
+                          "$ref": "#/components/schemas/Squaddie"
                         },
                         {
                           "type": "null"
@@ -890,14 +890,14 @@
         },
         "responses": {
           "200": {
-            "description": "200 whenever the agent is known; read each answer's `status`.",
+            "description": "200 whenever the squaddie is known; read each answer's `status`.",
             "content": {
               "application/json": {
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "agent": {
-                      "$ref": "#/components/schemas/Agent"
+                    "squaddie": {
+                      "$ref": "#/components/schemas/Squaddie"
                     },
                     "answers": {
                       "type": "array",
@@ -924,7 +924,7 @@
             }
           },
           "404": {
-            "description": "No daemon lists that agent.",
+            "description": "No daemon lists that squaddie.",
             "content": {
               "application/json": {
                 "schema": {
@@ -934,7 +934,7 @@
             }
           },
           "409": {
-            "description": "The id matches more than one agent.",
+            "description": "The id matches more than one squaddie.",
             "content": {
               "application/json": {
                 "schema": {
@@ -944,7 +944,7 @@
             }
           },
           "503": {
-            "description": "The agent was not found and a daemon was down, so it cannot be ruled out.",
+            "description": "The squaddie was not found and a daemon was down, so it cannot be ruled out.",
             "content": {
               "application/json": {
                 "schema": {
@@ -957,10 +957,10 @@
             "$ref": "#/components/responses/NeedsToken"
           }
         },
-        "description": "The agent is the caller, proved by the token; the path names no id. Otherwise the same as `/agents/{id}/query`.",
+        "description": "The squaddie is the caller, proved by the token; the path names no id. Otherwise the same as `/squad/{id}/query`.",
         "security": [
           {
-            "agentToken": []
+            "squaddieToken": []
           }
         ]
       }
@@ -969,7 +969,7 @@
       "post": {
         "operationId": "mySparqlFederated",
         "summary": "For the caller's own stores: One SPARQL question with SERVICE blocks, one block per engine, joined by Syrinx (trial)",
-        "description": "The agent is the caller, proved by the token; the path names no id. Otherwise the same as `/agents/{id}/sparql`. SPARQL 1.1 Federated Query. The service names are the engines' ontology namespaces: `<https://repolex.ai/ontology/git-lex/>`, `<https://repolex.ai/ontology/pan/>`, `<https://repolex.ai/ontology/ravel/>`. Each block goes to that engine's store for the agent in the path. Rows found in one block are not passed into the next, so bound every block yourself.",
+        "description": "The squaddie is the caller, proved by the token; the path names no id. Otherwise the same as `/squad/{id}/sparql`. SPARQL 1.1 Federated Query. The service names are the engines' ontology namespaces: `<https://repolex.ai/ontology/git-lex/>`, `<https://repolex.ai/ontology/pan/>`, `<https://repolex.ai/ontology/ravel/>`. Each block goes to that engine's store for the squaddie in the path. Rows found in one block are not passed into the next, so bound every block yourself.",
         "externalDocs": {
           "url": "https://www.w3.org/TR/sparql11-federated-query/"
         },
@@ -1009,8 +1009,8 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "agent": {
-                      "$ref": "#/components/schemas/Agent"
+                    "squaddie": {
+                      "$ref": "#/components/schemas/Squaddie"
                     },
                     "status": {
                       "type": "string"
@@ -1065,7 +1065,7 @@
             }
           },
           "400": {
-            "description": "The text is not a SPARQL query, or an agent id error.",
+            "description": "The text is not a SPARQL query, or a squaddie id error.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1075,7 +1075,7 @@
             }
           },
           "404": {
-            "description": "No daemon lists that agent.",
+            "description": "No daemon lists that squaddie.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1085,7 +1085,7 @@
             }
           },
           "409": {
-            "description": "The id matches more than one agent.",
+            "description": "The id matches more than one squaddie.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1095,7 +1095,7 @@
             }
           },
           "503": {
-            "description": "The agent was not found and a daemon was down, so it cannot be ruled out.",
+            "description": "The squaddie was not found and a daemon was down, so it cannot be ruled out.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1110,7 +1110,7 @@
         },
         "security": [
           {
-            "agentToken": []
+            "squaddieToken": []
           }
         ]
       }
@@ -1119,7 +1119,7 @@
       "get": {
         "operationId": "myTurnsNearImages",
         "summary": "For the caller's own stores: Pan's most recently requested images, each with ravel's conversation turns from within N minutes",
-        "description": "The agent is the caller, proved by the token; the path names no id. Otherwise the same as `/agents/{id}/turns-near-images`. The moment is the image's `pan:renderRequestDate`. An image that does not carry that field is not listed, and no other date stands in for it.",
+        "description": "The squaddie is the caller, proved by the token; the path names no id. Otherwise the same as `/squad/{id}/turns-near-images`. The moment is the image's `pan:renderRequestDate`. An image that does not carry that field is not listed, and no other date stands in for it.",
         "parameters": [
           {
             "name": "minutes",
@@ -1161,8 +1161,8 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "agent": {
-                      "$ref": "#/components/schemas/Agent"
+                    "squaddie": {
+                      "$ref": "#/components/schemas/Squaddie"
                     },
                     "note": {
                       "type": "string"
@@ -1195,7 +1195,7 @@
                             "items": {
                               "type": "object",
                               "properties": {
-                                "agent": {
+                                "squaddie": {
                                   "type": "string"
                                 },
                                 "engine": {
@@ -1222,7 +1222,7 @@
                           "more_turns_not_shown": {
                             "type": "integer"
                           },
-                          "agent": {
+                          "squaddie": {
                             "type": "string"
                           },
                           "engine": {
@@ -1259,7 +1259,7 @@
             }
           },
           "404": {
-            "description": "No daemon lists that agent.",
+            "description": "No daemon lists that squaddie.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1269,7 +1269,7 @@
             }
           },
           "409": {
-            "description": "The id matches more than one agent.",
+            "description": "The id matches more than one squaddie.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1279,7 +1279,7 @@
             }
           },
           "503": {
-            "description": "The agent was not found and a daemon was down, so it cannot be ruled out.",
+            "description": "The squaddie was not found and a daemon was down, so it cannot be ruled out.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1294,7 +1294,7 @@
         },
         "security": [
           {
-            "agentToken": []
+            "squaddieToken": []
           }
         ]
       }
@@ -1302,8 +1302,8 @@
     "/me/{engine}/sparql": {
       "post": {
         "operationId": "mySparqlOneStore",
-        "summary": "For the caller's own stores: One SPARQL question to one of the agent's stores",
-        "description": "The agent is the caller, proved by the token; the path names no id. Otherwise the same as `/agents/{id}/{engine}/sparql`. The query is sent to that engine as written. Each engine has its own named graphs and vocabulary: ravel needs `GRAPH ?g { ... }`; git-lex current facts are in `GRAPH <https://repolex.ai/git-lex/NamedGraph/now>`.",
+        "summary": "For the caller's own stores: One SPARQL question to one of the squaddie's stores",
+        "description": "The squaddie is the caller, proved by the token; the path names no id. Otherwise the same as `/squad/{id}/{engine}/sparql`. The query is sent to that engine as written. Each engine has its own named graphs and vocabulary: ravel needs `GRAPH ?g { ... }`; git-lex current facts are in `GRAPH <https://repolex.ai/git-lex/NamedGraph/now>`.",
         "parameters": [
           {
             "name": "engine",
@@ -1359,7 +1359,7 @@
             }
           },
           "400": {
-            "description": "`bad_query`: the engine rejected the SPARQL. Or an agent id error.",
+            "description": "`bad_query`: the engine rejected the SPARQL. Or a squaddie id error.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1379,7 +1379,7 @@
             }
           },
           "404": {
-            "description": "`no_store`: that engine has no store for this agent. Or no such agent.",
+            "description": "`no_store`: that engine has no store for this squaddie. Or no such squaddie.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1389,7 +1389,7 @@
             }
           },
           "409": {
-            "description": "The id matches more than one agent.",
+            "description": "The id matches more than one squaddie.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1424,7 +1424,7 @@
         },
         "security": [
           {
-            "agentToken": []
+            "squaddieToken": []
           }
         ]
       }
@@ -1440,9 +1440,9 @@
           }
         }
       },
-      "Agent": {
+      "Squaddie": {
         "type": "object",
-        "description": "One agent and the store each engine holds for it.",
+        "description": "One squaddie and the store each engine holds for it.",
         "properties": {
           "id": {
             "type": "string",
@@ -1453,7 +1453,7 @@
               "string",
               "null"
             ],
-            "description": "The id of the first commit in the agent's repo."
+            "description": "The id of the first commit in the squaddie's repo."
           },
           "name": {
             "type": [
@@ -1466,7 +1466,7 @@
               "string",
               "null"
             ],
-            "description": "The agent's name as it stands in addresses, such as `m4xx`. Accepted in place of an id on every `/agents/{id}` route."
+            "description": "The squaddie's name as it stands in addresses, such as `m4xx`. Accepted in place of an id on every `/squad/{id}` route."
           },
           "roots": {
             "type": "object",
@@ -1495,14 +1495,14 @@
         "type": "object",
         "description": "One engine's answer, labelled with where it came from.",
         "required": [
-          "agent",
+          "squaddie",
           "engine",
           "status"
         ],
         "properties": {
-          "agent": {
+          "squaddie": {
             "type": "string",
-            "description": "The agent's short id, as a label."
+            "description": "The squaddie's short id, as a label."
           },
           "engine": {
             "type": "string",
@@ -1561,13 +1561,13 @@
         ],
         "description": "Who asked. Null when no token was sent. Two values: who the request is for, and which service is acting for them, if any.",
         "required": [
-          "agent",
+          "squaddie",
           "actor"
         ],
         "properties": {
-          "agent": {
+          "squaddie": {
             "type": "string",
-            "description": "The full 40-character id of the agent or person the request is for (the token's sub)."
+            "description": "The full 40-character id of the squaddie or person the request is for (the token's sub)."
           },
           "actor": {
             "type": [
@@ -1586,17 +1586,17 @@
           {
             "type": "object",
             "properties": {
-              "agent": {
-                "$ref": "#/components/schemas/Agent"
+              "squaddie": {
+                "$ref": "#/components/schemas/Squaddie"
               }
             }
           }
         ],
-        "description": "One engine's answer. At the top level of a response `agent` is always the full record."
+        "description": "One engine's answer. At the top level of a response `squaddie` is always the full record."
       }
     },
     "securitySchemes": {
-      "agentToken": {
+      "squaddieToken": {
         "type": "http",
         "scheme": "bearer",
         "bearerFormat": "JWT",
@@ -1643,7 +1643,7 @@
   "security": [
     {},
     {
-      "agentToken": []
+      "squaddieToken": []
     }
   ]
 }

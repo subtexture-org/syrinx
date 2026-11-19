@@ -10,7 +10,7 @@ mod federate;
 mod serve;
 
 #[derive(Parser)]
-#[command(name = "syrinx", version, about = "One address for the subtexture stack: asks gitlexd, pand and raveld about one agent. Read-only.")]
+#[command(name = "syrinx", version, about = "One address for the subtexture stack: asks gitlexd, pand and raveld about one squaddie. Read-only.")]
 struct Cli {
     #[command(subcommand)]
     command: Commands,
@@ -48,7 +48,7 @@ enum Commands {
         /// Address to listen on
         #[arg(long, default_value = "127.0.0.1")]
         bind: String,
-        /// The list of agents' public keys that git-lex keeps (a JSON Web Key Set).
+        /// The list of squaddies' public keys that git-lex keeps (a JSON Web Key Set).
         /// Default: ~/.lex/identity/jwks.json
         #[arg(long, env = "SYRINX_IDENTITY_KEYS")]
         identity_keys: Option<std::path::PathBuf>,
@@ -89,8 +89,8 @@ enum Commands {
     },
     /// How to write a query for Syrinx: the stores, their names, worked examples
     Guide,
-    /// Ask the daemons which agents they hold, print the list, and exit
-    Agents {
+    /// Ask the daemons which squaddies they hold, print the list, and exit
+    Squad {
         #[command(flatten)]
         daemons: Daemons,
     },
@@ -119,7 +119,7 @@ fn main() -> anyhow::Result<()> {
             print!("{}", include_str!("guide.txt"));
             Ok(())
         }
-        Commands::Agents { daemons } => rt.block_on(async {
+        Commands::Squad { daemons } => rt.block_on(async {
             let dir = directory::Directory::load(&daemons.engines()?).await;
             for state in dir.engines.values() {
                 if !state.up {
@@ -175,19 +175,19 @@ fn term(v: &serde_json::Value) -> String {
 }
 
 /// Where a request goes and who it is about. `Err` has been printed.
-fn whose(agent: &Option<String>, token: &Option<String>) -> Option<String> {
-    match (agent, token) {
-        (Some(a), _) => Some(format!("agents/{a}")),
+fn whose(squaddie: &Option<String>, token: &Option<String>) -> Option<String> {
+    match (squaddie, token) {
+        (Some(a), _) => Some(format!("squad/{a}")),
         (None, Some(_)) => Some("me".to_string()),
         (None, None) => {
-            eprintln!("syrinx: no agent was named and no token was found, so there is nobody to ask about. Name the agent first, or run this where `git lex identity token` works, or set SYRINX_TOKEN.");
+            eprintln!("syrinx: no squaddie was named and no token was found, so there is nobody to ask about. Name the squaddie first, or run this where `git lex identity token` works, or set SYRINX_TOKEN.");
             None
         }
     }
 }
 
 async fn sparql(args: Vec<String>, engine: Option<String>, json: bool, syrinx: &str, timeout: u64) -> anyhow::Result<bool> {
-    let (agent, mut question) = match args.as_slice() {
+    let (squaddie, mut question) = match args.as_slice() {
         [q] => (None, q.clone()),
         [a, q] => (Some(a.clone()), q.clone()),
         _ => {
@@ -199,7 +199,7 @@ async fn sparql(args: Vec<String>, engine: Option<String>, json: bool, syrinx: &
         question = std::io::read_to_string(std::io::stdin())?;
     }
     let token = token();
-    let Some(whose) = whose(&agent, &token) else { return Ok(false) };
+    let Some(whose) = whose(&squaddie, &token) else { return Ok(false) };
     let base = syrinx.trim_end_matches('/');
     let url = match &engine {
         Some(e) => format!("{base}/{whose}/{e}/sparql"),
@@ -223,12 +223,12 @@ async fn sparql(args: Vec<String>, engine: Option<String>, json: bool, syrinx: &
     let caller = match &body["caller"] {
         serde_json::Value::Null => "unidentified".to_string(),
         c => match c["actor"].as_str() {
-            Some(actor) => format!("{} through {actor}", c["agent"].as_str().unwrap_or("?")),
-            None => c["agent"].as_str().unwrap_or("?").to_string(),
+            Some(actor) => format!("{} through {actor}", c["squaddie"].as_str().unwrap_or("?")),
+            None => c["squaddie"].as_str().unwrap_or("?").to_string(),
         },
     };
-    let about = body["agent"]["name"].as_str().or(body["agent"]["id"].as_str()).unwrap_or("?");
-    eprintln!("syrinx: caller {caller}; agent {about}");
+    let about = body["squaddie"]["name"].as_str().or(body["squaddie"]["id"].as_str()).unwrap_or("?");
+    eprintln!("syrinx: caller {caller}; squaddie {about}");
     for s in body["sources"].as_array().into_iter().flatten() {
         eprintln!("syrinx:   {} {}: {}, {} rows, {} ms", s["engine"].as_str().unwrap_or("?"), s["store"].as_str().unwrap_or("?"), s["status"].as_str().unwrap_or("?"), s["rows"], s["ms"]);
     }

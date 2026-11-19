@@ -1,11 +1,11 @@
-//! The directory: which agents exist, and which engines hold a store for each.
+//! The directory: which squaddies exist, and which engines hold a store for each.
 //!
 //! Syrinx keeps no list of its own. On every request it asks the three
 //! daemons what they serve and lines the answers up by the first six
-//! characters of the agent's first-commit id, which is the one spelling all
+//! characters of the squaddie's first-commit id, which is the one spelling all
 //! three share. Nothing is cached and nothing is written.
 //!
-//! There is never a default agent. An id that is missing, malformed, unknown
+//! There is never a default squaddie. An id that is missing, malformed, unknown
 //! or ambiguous is an error, every time.
 
 use crate::engines::{Engine, EngineError, Engines};
@@ -16,13 +16,13 @@ use std::collections::{BTreeMap, BTreeSet};
 pub const SHORT: usize = 6;
 
 #[derive(Clone, Debug, Serialize)]
-pub struct Agent {
+pub struct Squaddie {
     /// First six characters of the first-commit id.
     pub id: String,
-    /// The full 40-character first-commit id, when gitlexd knows the agent.
+    /// The full 40-character first-commit id, when gitlexd knows the squaddie.
     pub genesis: Option<String>,
     pub name: Option<String>,
-    /// The agent's name as it stands in addresses (`m4xx`): one lowercase
+    /// The squaddie's name as it stands in addresses (`m4xx`): one lowercase
     /// word, never all hexadecimal. Accepted wherever an id is.
     pub username: Option<String>,
     /// Engine name -> where every address in that store starts, for the
@@ -46,7 +46,7 @@ pub struct EngineState {
 }
 
 pub struct Directory {
-    pub agents: BTreeMap<String, Agent>,
+    pub squaddies: BTreeMap<String, Squaddie>,
     pub engines: BTreeMap<Engine, EngineState>,
     /// Six-character ids that two different full ids share. Never routed.
     collisions: BTreeSet<String>,
@@ -60,12 +60,12 @@ pub enum ResolveError {
     Unknown,
     /// Not found, but a daemon was down, so "unknown" cannot be claimed.
     CannotTell(Vec<&'static str>),
-    /// More than one agent matches.
+    /// More than one squaddie matches.
     Ambiguous,
 }
 
-impl Agent {
-    /// Where this agent's addresses start: the root its git-lex store
+impl Squaddie {
+    /// Where this squaddie's addresses start: the root its git-lex store
     /// reports, since git-lex is where its documents are, or failing that
     /// one any other engine reports. A caller's query is read against it.
     pub fn root(&self) -> Option<&str> {
@@ -80,7 +80,7 @@ impl Directory {
             engines.list(Engine::Pan),
             engines.list(Engine::Ravel)
         );
-        let mut dir = Directory { agents: BTreeMap::new(), engines: BTreeMap::new(), collisions: BTreeSet::new() };
+        let mut dir = Directory { squaddies: BTreeMap::new(), engines: BTreeMap::new(), collisions: BTreeSet::new() };
         // gitlexd first: it is the one that knows full ids and names.
         for (engine, listed) in [(Engine::GitLex, lex), (Engine::Pan, pan), (Engine::Ravel, ravel)] {
             let mut state = EngineState {
@@ -97,12 +97,12 @@ impl Directory {
                         let (username, root) = (entry.username.clone(), entry.root.clone());
                         let short = entry.id.get(..SHORT).map(str::to_string);
                         dir.add(engine, entry.id, entry.name, entry.as_of);
-                        if let Some(agent) = short.and_then(|s| dir.agents.get_mut(&s)) {
-                            if agent.username.is_none() {
-                                agent.username = username;
+                        if let Some(squaddie) = short.and_then(|s| dir.squaddies.get_mut(&s)) {
+                            if squaddie.username.is_none() {
+                                squaddie.username = username;
                             }
                             if let Some(root) = root {
-                                agent.roots.entry(engine).or_insert(root);
+                                squaddie.roots.entry(engine).or_insert(root);
                             }
                         }
                     }
@@ -126,7 +126,7 @@ impl Directory {
         }
         let short = store_id[..SHORT].to_string();
         let full = (store_id.len() == 40).then(|| store_id.clone());
-        let agent = self.agents.entry(short.clone()).or_insert_with(|| Agent {
+        let squaddie = self.squaddies.entry(short.clone()).or_insert_with(|| Squaddie {
             id: short.clone(),
             genesis: None,
             name: None,
@@ -135,26 +135,26 @@ impl Directory {
             stores: BTreeMap::new(),
             as_of: BTreeMap::new(),
         });
-        match (&agent.genesis, &full) {
+        match (&squaddie.genesis, &full) {
             (Some(have), Some(new)) if have != new => {
                 tracing::warn!(id = %short, "two different full ids share this short id; it will not be routed");
                 self.collisions.insert(short);
                 return;
             }
-            (None, Some(_)) => agent.genesis = full,
+            (None, Some(_)) => squaddie.genesis = full,
             _ => {}
         }
-        if agent.name.is_none() {
-            agent.name = name;
+        if squaddie.name.is_none() {
+            squaddie.name = name;
         }
-        if agent.stores.contains_key(&engine) {
+        if squaddie.stores.contains_key(&engine) {
             tracing::warn!(engine = engine.name(), id = %short, "daemon listed two stores with this short id; it will not be routed");
             self.collisions.insert(short);
             return;
         }
-        agent.stores.insert(engine, store_id);
+        squaddie.stores.insert(engine, store_id);
         if let Some(v) = as_of {
-            agent.as_of.insert(engine, v);
+            squaddie.as_of.insert(engine, v);
         }
     }
 
@@ -162,17 +162,17 @@ impl Directory {
         self.engines.values().filter(|s| !s.up).map(|s| s.daemon).collect()
     }
 
-    pub fn listed(&self) -> Vec<&Agent> {
-        self.agents.values().filter(|a| !self.collisions.contains(&a.id)).collect()
+    pub fn listed(&self) -> Vec<&Squaddie> {
+        self.squaddies.values().filter(|a| !self.collisions.contains(&a.id)).collect()
     }
 
-    /// Turn the id or the name a caller sent into one agent, or refuse.
-    pub fn resolve(&self, id: &str) -> Result<&Agent, ResolveError> {
+    /// Turn the id or the name a caller sent into one squaddie, or refuse.
+    pub fn resolve(&self, id: &str) -> Result<&Squaddie, ResolveError> {
         // A name has a letter from g to z, so it is never mistaken for an id.
         if calamus::names::is_name(id) {
             let mut named = self.listed().into_iter().filter(|a| a.username.as_deref() == Some(id));
             return match (named.next(), named.next()) {
-                (Some(agent), None) => Ok(agent),
+                (Some(squaddie), None) => Ok(squaddie),
                 (Some(_), Some(_)) => Err(ResolveError::Ambiguous),
                 _ if self.down().is_empty() => Err(ResolveError::Unknown),
                 _ => Err(ResolveError::CannotTell(self.down())),
@@ -190,17 +190,17 @@ impl Directory {
             let down = self.down();
             if down.is_empty() { ResolveError::Unknown } else { ResolveError::CannotTell(down) }
         };
-        let agent = self.agents.get(short).ok_or_else(not_found)?;
+        let squaddie = self.squaddies.get(short).ok_or_else(not_found)?;
         if id.len() > SHORT {
             // A longer id must match the full id. If no daemon has told us
             // the full id, the extra characters cannot be checked, and an id
             // that cannot be checked is not accepted.
-            match &agent.genesis {
+            match &squaddie.genesis {
                 Some(full) if full.starts_with(&id) => {}
                 _ => return Err(not_found()),
             }
         }
-        Ok(agent)
+        Ok(squaddie)
     }
 }
 
@@ -213,11 +213,11 @@ mod tests {
     use super::*;
 
     fn dir() -> Directory {
-        let mut d = Directory { agents: BTreeMap::new(), engines: BTreeMap::new(), collisions: BTreeSet::new() };
+        let mut d = Directory { squaddies: BTreeMap::new(), engines: BTreeMap::new(), collisions: BTreeSet::new() };
         d.add(Engine::GitLex, "b5f080a1bd3c1c143c7397f8835157363e990d7b".into(), Some("m4xx".into()), None);
         d.add(Engine::Ravel, "b5f080".into(), None, None);
         d.add(Engine::Pan, "000000".into(), None, None);
-        let me = d.agents.get_mut("b5f080").unwrap();
+        let me = d.squaddies.get_mut("b5f080").unwrap();
         me.username = Some("m4xx".into());
         me.roots.insert(Engine::GitLex, "https://repolex.ai/7r1pl3f0rc3/m4xx/".into());
         d
@@ -246,7 +246,7 @@ mod tests {
     }
 
     #[test]
-    fn short_and_full_ids_resolve_to_the_same_agent() {
+    fn short_and_full_ids_resolve_to_the_same_squaddie() {
         let d = dir();
         let a = d.resolve("b5f080").unwrap();
         assert_eq!(a.name.as_deref(), Some("m4xx"));

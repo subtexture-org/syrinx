@@ -1,19 +1,19 @@
 //! Who is asking, and whether they may read a store. The one place in
 //! Syrinx that decides either.
 //!
-//! WHO IS ASKING. An agent proves who it is with a token it signs itself
-//! (git-lex, 2026-11-15): a JSON Web Token (RFC 7519) signed with the agent's
+//! WHO IS ASKING. A squaddie proves who it is with a token it signs itself
+//! (git-lex, 2026-11-15): a JSON Web Token (RFC 7519) signed with the squaddie's
 //! own Ed25519 key, sent as `Authorization: Bearer <token>` (RFC 6750). The
-//! public halves of every agent's key are in one file on the host, a JSON Web
+//! public halves of every squaddie's key are in one file on the host, a JSON Web
 //! Key Set (RFC 7517) that git-lex writes: `~/.lex/identity/jwks.json`. Each
-//! key's `kid` is the agent's id, the full hash of its repo's first commit.
+//! key's `kid` is the squaddie's id, the full hash of its repo's first commit.
 //! Each key may also carry a `sub` member: the exact address a token signed
-//! by that key must give as its `sub` (git-lex, 2026-11-19, when an agent's
+//! by that key must give as its `sub` (git-lex, 2026-11-19, when a squaddie's
 //! address became its username and stopped being its first commit). Syrinx
 //! compares against that member and never builds the address itself, so an
 //! address can change again without a change here. A key with no `sub`
 //! member is one written before that day, and for it alone the old address
-//! (`AGENT_IRI` then the `kid`) is required. Agents switch one at a time.
+//! (`SOUL_IRI` then the `kid`) is required. Squaddies switch one at a time.
 //!
 //! Nothing else in a request can say who is calling: not the path, not a
 //! body field, not another header.
@@ -29,7 +29,7 @@
 //!      allowed to choose it.
 //!   2. The header's `kid` only selects which listed key to try.
 //!   3. The signature is verified with that key.
-//!   4. `sub` must be the address the key list gives for that key. The agent
+//!   4. `sub` must be the address the key list gives for that key. The squaddie
 //!      writes its own token, so nothing it writes about itself is believed.
 //!   5. `iat` is not in the future, `exp` is in the future, and they are no
 //!      more than 24 hours apart. Together: no accepted token is good for
@@ -50,10 +50,10 @@
 //!
 //! MAY THEY READ. Today everything is allowed (goodlux, 2026-11-13: identify,
 //! do not refuse). When stores carry reader lists, the check goes in `allow`.
-//! Every read Syrinx makes of an agent's store passes through `allow` first
+//! Every read Syrinx makes of a squaddie's store passes through `allow` first
 //! (see `ask` in serve.rs, the only caller of `Engines::sparql`).
 
-use crate::directory::Agent;
+use crate::directory::Squaddie;
 use crate::engines::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine as _;
@@ -73,16 +73,16 @@ pub const GRANT_TYP: &str = "grant+jwt";
 /// 2026-11-18): kept so the word has one home when it is.
 #[allow(dead_code)]
 pub const SCOPE: &str = "syrinx:read";
-/// The address of an agent whose listed key carries no `sub` member: this,
-/// then the agent's id. Only used for such a key (see the top of this file).
-pub const AGENT_IRI: &str = "https://repolex.ai/soul/Soul/";
+/// The address of a squaddie whose listed key carries no `sub` member: this,
+/// then the squaddie's id. Only used for such a key (see the top of this file).
+pub const SOUL_IRI: &str = "https://repolex.ai/soul/Soul/";
 
 /// Who is asking.
 #[derive(Clone, Debug, Default)]
 pub struct Caller {
-    /// Who the request is for: the full id of the agent or person a token
+    /// Who the request is for: the full id of the squaddie or person a token
     /// proved. None: unidentified.
-    pub agent: Option<String>,
+    pub squaddie: Option<String>,
     /// The service acting for them, when the token was a service's. None:
     /// they are acting for themselves.
     pub actor: Option<String>,
@@ -96,14 +96,14 @@ pub struct Caller {
 impl Caller {
     /// How an answer names its caller. `null` means nobody was identified.
     pub fn json(&self) -> Value {
-        match &self.agent {
-            Some(a) => json!({ "agent": a, "actor": self.actor }),
+        match &self.squaddie {
+            Some(a) => json!({ "squaddie": a, "actor": self.actor }),
             None => Value::Null,
         }
     }
 }
 
-pub fn allow(_caller: &Caller, _agent: &Agent, _engine: Engine) -> Result<(), String> {
+pub fn allow(_caller: &Caller, _squaddie: &Squaddie, _engine: Engine) -> Result<(), String> {
     Ok(())
 }
 
@@ -118,11 +118,11 @@ pub struct Key {
 impl Key {
     /// The only `sub` (and, in a grant, `iss`) accepted from this key.
     fn address(&self, kid: &str) -> String {
-        self.sub.clone().unwrap_or_else(|| format!("{AGENT_IRI}{kid}"))
+        self.sub.clone().unwrap_or_else(|| format!("{SOUL_IRI}{kid}"))
     }
 }
 
-/// The host's list of agents' public keys, read from the file git-lex writes.
+/// The host's list of squaddies' public keys, read from the file git-lex writes.
 pub struct Identity {
     path: PathBuf,
     keys: RwLock<HashMap<String, Key>>,
@@ -138,10 +138,10 @@ impl Identity {
     }
 
     /// Read the key file again. Called at start and whenever a token names
-    /// a key that is not known yet (an agent bound since the last read).
+    /// a key that is not known yet (a squaddie bound since the last read).
     fn reload(&self) -> Result<usize, String> {
         let text = std::fs::read_to_string(&self.path)
-            .map_err(|e| format!("cannot read the list of agents' keys at {}: {e}", self.path.display()))?;
+            .map_err(|e| format!("cannot read the list of squaddies' keys at {}: {e}", self.path.display()))?;
         let keys = parse_jwks(&text).map_err(|e| format!("{} is not a usable key list: {e}", self.path.display()))?;
         let n = keys.len();
         *self.keys.write().unwrap() = keys;
@@ -153,14 +153,14 @@ impl Identity {
             return Ok(k.clone());
         }
         self.reload()?;
-        self.keys.read().unwrap().get(kid).cloned().ok_or_else(|| format!("no agent on the key list has the id {kid}"))
+        self.keys.read().unwrap().get(kid).cloned().ok_or_else(|| format!("no squaddie on the key list has the id {kid}"))
     }
 
-    /// For /health: where the list is and how many agents are on it.
+    /// For /health: where the list is and how many squaddies are on it.
     pub fn status(&self) -> Value {
         match self.reload() {
-            Ok(n) => json!({ "keys_file": self.path, "agents_with_a_key": n, "error": null }),
-            Err(e) => json!({ "keys_file": self.path, "agents_with_a_key": 0, "error": e }),
+            Ok(n) => json!({ "keys_file": self.path, "squaddies_with_a_key": n, "error": null }),
+            Err(e) => json!({ "keys_file": self.path, "squaddies_with_a_key": 0, "error": e }),
         }
     }
 
@@ -179,7 +179,7 @@ impl Identity {
             let text = std::fs::read_to_string(&path).map_err(|e| format!("cannot read the list of grants at {}: {e}", path.display()))?;
             serde_json::from_str::<Value>(&text).map_err(|e| format!("{} is not JSON: {e}", path.display()))
         };
-        // A refusal may come from a key list read before an agent's address
+        // A refusal may come from a key list read before a squaddie's address
         // changed, so the list is read again and the token checked once more
         // before the refusal stands.
         let proven = match verify_caller(token, |kid| self.key(kid), grants, now) {
@@ -192,7 +192,7 @@ impl Identity {
                 verify_caller(token, |kid| self.key(kid), grants, now)?
             }
         };
-        Ok(Caller { agent: Some(proven.agent), actor: proven.actor, scope: proven.scope, authorization: Some(header.to_string()) })
+        Ok(Caller { squaddie: Some(proven.squaddie), actor: proven.actor, scope: proven.scope, authorization: Some(header.to_string()) })
     }
 }
 
@@ -223,7 +223,7 @@ fn parse_jwks(text: &str) -> Result<HashMap<String, Key>, String> {
 /// What a token proved.
 #[derive(Debug, PartialEq)]
 pub struct Proven {
-    pub agent: String,
+    pub squaddie: String,
     pub actor: Option<String>,
     pub scope: Option<Vec<String>>,
 }
@@ -291,7 +291,7 @@ pub fn verify_caller(
 ) -> Result<Proven, String> {
     let outer = split(token, "token")?;
     if outer.claims.get("grant").is_none() && outer.claims.get("act").is_none() {
-        return verify(token, key_for, now).map(|agent| Proven { agent, actor: None, scope: None });
+        return verify(token, key_for, now).map(|squaddie| Proven { squaddie, actor: None, scope: None });
     }
     verify_service(&outer, key_for, grants, now)
 }
@@ -371,7 +371,7 @@ fn verify_service(
     // 6. Audience.
     audience(&outer.claims, "token")?;
 
-    Ok(Proven { agent: kid.to_string(), actor: Some(service), scope: Some(scope.split_whitespace().map(str::to_string).collect()) })
+    Ok(Proven { squaddie: kid.to_string(), actor: Some(service), scope: Some(scope.split_whitespace().map(str::to_string).collect()) })
 }
 
 /// Check an identity's own token. Returns its id. `key_for` looks a `kid` up
@@ -388,10 +388,10 @@ pub fn verify(token: &str, key_for: impl Fn(&str) -> Result<Key, String>, now: u
     let key = VerifyingKey::from_bytes(&listed.x).map_err(|e| format!("the listed key for {kid} is not usable: {e}"))?;
     // 3. The signature.
     key.verify_strict(t.signed.as_bytes(), &t.signature)
-        .map_err(|_| "the signature does not match the listed key for this agent".to_string())?;
+        .map_err(|_| "the signature does not match the listed key for this squaddie".to_string())?;
     // 4. sub is the address the key list gives for this key.
     if t.claims.get("sub").and_then(Value::as_str) != Some(listed.address(kid).as_str()) {
-        return Err("the token says it is a different agent than the one whose key signed it".into());
+        return Err("the token says it is a different squaddie than the one whose key signed it".into());
     }
     // 5. Times.
     times(&t.claims, now, 0, MAX_LIFETIME_SECS, "token")?;
@@ -424,8 +424,8 @@ mod tests {
         json!({ "alg": "EdDSA", "typ": "JWT", "kid": kid })
     }
 
-    fn claims(agent: &str, iat: u64, exp: u64) -> Value {
-        json!({ "iss": format!("{AGENT_IRI}{agent}"), "sub": format!("{AGENT_IRI}{agent}"), "aud": AUDIENCE, "iat": iat, "exp": exp, "jti": "t" })
+    fn claims(squaddie: &str, iat: u64, exp: u64) -> Value {
+        json!({ "iss": format!("{SOUL_IRI}{squaddie}"), "sub": format!("{SOUL_IRI}{squaddie}"), "aud": AUDIENCE, "iat": iat, "exp": exp, "jti": "t" })
     }
 
     /// The host list: ME has key 1, OTHER has key 2.
@@ -433,7 +433,7 @@ mod tests {
         match kid {
             ME => Ok(Key { x: key(1).verifying_key().to_bytes(), sub: None }),
             OTHER => Ok(Key { x: key(2).verifying_key().to_bytes(), sub: None }),
-            _ => Err(format!("no agent on the key list has the id {kid}")),
+            _ => Err(format!("no squaddie on the key list has the id {kid}")),
         }
     }
 
@@ -442,7 +442,7 @@ mod tests {
     }
 
     #[test]
-    fn a_good_token_names_its_agent() {
+    fn a_good_token_names_its_squaddie() {
         assert_eq!(check(&sign(&key(1), header(ME), claims(ME, NOW - 10, NOW + 3600))).unwrap(), ME);
     }
 
@@ -457,17 +457,17 @@ mod tests {
     #[test]
     fn a_key_that_is_not_listed_is_refused() {
         let t = sign(&key(1), header("0000000000000000000000000000000000000000"), claims(ME, NOW, NOW + 60));
-        assert!(check(&t).unwrap_err().contains("no agent on the key list"));
+        assert!(check(&t).unwrap_err().contains("no squaddie on the key list"));
     }
 
     #[test]
-    fn another_agents_key_cannot_sign_as_me() {
+    fn another_squaddies_key_cannot_sign_as_me() {
         // Signed with OTHER's key but claiming ME's kid: the signature fails.
         let t = sign(&key(2), header(ME), claims(ME, NOW, NOW + 60));
         assert!(check(&t).unwrap_err().contains("signature does not match"));
         // Signed with OTHER's key under OTHER's kid, but sub says ME.
         let t = sign(&key(2), header(OTHER), claims(ME, NOW, NOW + 60));
-        assert!(check(&t).unwrap_err().contains("different agent"));
+        assert!(check(&t).unwrap_err().contains("different squaddie"));
     }
 
     #[test]
@@ -487,7 +487,7 @@ mod tests {
         // Dated a year ahead with a short life: refused for the date, so the cap cannot be slid forward.
         assert!(t(NOW + 31_536_000, NOW + 31_536_000 + 3600).unwrap_err().contains("future"));
         assert!(t(NOW + SKEW_SECS, NOW + 3600).is_ok());
-        let no_exp = sign(&key(1), header(ME), json!({ "sub": format!("{AGENT_IRI}{ME}"), "aud": AUDIENCE, "iat": NOW }));
+        let no_exp = sign(&key(1), header(ME), json!({ "sub": format!("{SOUL_IRI}{ME}"), "aud": AUDIENCE, "iat": NOW }));
         assert!(check(&no_exp).unwrap_err().contains("both iat and exp"));
     }
 
@@ -506,18 +506,18 @@ mod tests {
         let x = URL_SAFE_NO_PAD.encode(key(1).verifying_key().to_bytes());
         std::fs::write(&path, json!({ "keys": [{ "kty": "OKP", "crv": "Ed25519", "alg": "EdDSA", "use": "sig", "kid": ME, "x": x }] }).to_string()).unwrap();
         let id = Identity::new(path.clone());
-        assert!(id.caller(None, NOW).unwrap().agent.is_none());
+        assert!(id.caller(None, NOW).unwrap().squaddie.is_none());
         assert!(id.caller(Some("Basic abc"), NOW).is_err());
         assert!(id.caller(Some("Bearer not.a.token"), NOW).is_err());
         let good = format!("Bearer {}", sign(&key(1), header(ME), claims(ME, NOW, NOW + 60)));
         let c = id.caller(Some(&good), NOW).unwrap();
-        assert_eq!(c.agent.as_deref(), Some(ME));
+        assert_eq!(c.squaddie.as_deref(), Some(ME));
         assert_eq!(c.authorization.as_deref(), Some(good.as_str()));
-        // An agent bound after Syrinx started is found by re-reading the file.
+        // A squaddie bound after Syrinx started is found by re-reading the file.
         let x2 = URL_SAFE_NO_PAD.encode(key(2).verifying_key().to_bytes());
         std::fs::write(&path, json!({ "keys": [{ "kty": "OKP", "crv": "Ed25519", "kid": OTHER, "x": x2 }] }).to_string()).unwrap();
         let late = format!("Bearer {}", sign(&key(2), header(OTHER), claims(OTHER, NOW, NOW + 60)));
-        assert_eq!(id.caller(Some(&late), NOW).unwrap().agent.as_deref(), Some(OTHER));
+        assert_eq!(id.caller(Some(&late), NOW).unwrap().squaddie.as_deref(), Some(OTHER));
         std::fs::remove_dir_all(&dir).ok();
     }
 
@@ -527,7 +527,7 @@ mod tests {
 
     fn grant(signer: &SigningKey, kid: &str, service_key: &SigningKey, scope: &str, iat: u64, exp: u64) -> String {
         let x = URL_SAFE_NO_PAD.encode(service_key.verifying_key().to_bytes());
-        let who = format!("{AGENT_IRI}{kid}");
+        let who = format!("{SOUL_IRI}{kid}");
         sign(
             signer,
             json!({ "alg": "EdDSA", "typ": GRANT_TYP, "kid": kid }),
@@ -540,7 +540,7 @@ mod tests {
         sign(
             service_key,
             json!({ "alg": "EdDSA", "typ": "JWT" }),
-            json!({ "iss": format!("service:{name}"), "sub": format!("{AGENT_IRI}{for_whom}"), "act": { "sub": name }, "aud": AUDIENCE,
+            json!({ "iss": format!("service:{name}"), "sub": format!("{SOUL_IRI}{for_whom}"), "act": { "sub": name }, "aud": AUDIENCE,
                     "iat": iat, "exp": exp, "jti": "t", "grant": grant }),
         )
     }
@@ -567,7 +567,7 @@ mod tests {
 
         // Good: for ME, through subtexture-ui, with the grant's scope.
         let p = acting(&good, listed(false, ME, 9)).unwrap();
-        assert_eq!(p, Proven { agent: ME.into(), actor: Some("subtexture-ui".into()), scope: Some(vec!["syrinx:read".into(), "pan:read".into()]) });
+        assert_eq!(p, Proven { squaddie: ME.into(), actor: Some("subtexture-ui".into()), scope: Some(vec!["syrinx:read".into(), "pan:read".into()]) });
 
         let refused = |t: &str, l: Value| acting(t, l).unwrap_err();
         // Expired token.
@@ -593,7 +593,7 @@ mod tests {
         // A grantor whose key is no longer listed.
         let gone = "1111111111111111111111111111111111111111";
         let orphan = grant(&key(1), gone, &svc, "syrinx:read", NOW - DAY, NOW + 89 * DAY);
-        assert!(refused(&service_token(&svc, gone, "subtexture-ui", &orphan, NOW, NOW + 60), listed(false, gone, 9)).contains("no agent on the key list"));
+        assert!(refused(&service_token(&svc, gone, "subtexture-ui", &orphan, NOW, NOW + 60), listed(false, gone, 9)).contains("no squaddie on the key list"));
         // The grant forged: signed by someone other than the grantor it names.
         let forged = grant(&key(2), ME, &svc, "syrinx:read", NOW - DAY, NOW + 89 * DAY);
         assert!(refused(&service_token(&svc, ME, "subtexture-ui", &forged, NOW, NOW + 60), listed(false, ME, 9)).contains("grant's signature"));
@@ -610,11 +610,11 @@ mod tests {
     }
 
     /// git-lex, 2026-11-19: the address is whatever the key list's `sub`
-    /// member says. Before, during and after an agent's switch.
+    /// member says. Before, during and after a squaddie's switch.
     #[test]
     fn the_address_is_the_one_the_key_list_gives() {
         const NAMED: &str = "https://repolex.ai/soul/Soul/m4xx";
-        let old = format!("{AGENT_IRI}{ME}");
+        let old = format!("{SOUL_IRI}{ME}");
         let switched = |kid: &str| match kid {
             ME => Ok(Key { x: key(1).verifying_key().to_bytes(), sub: Some(NAMED.into()) }),
             other => list(other),
@@ -624,11 +624,11 @@ mod tests {
         // Switched: the new address is accepted, and the id is still the first commit.
         assert_eq!(verify(&token(NAMED), switched, NOW).unwrap(), ME);
         // Switched: the old address is refused, and so is any other name.
-        assert!(verify(&token(&old), switched, NOW).unwrap_err().contains("different agent"));
-        assert!(verify(&token("https://repolex.ai/soul/Soul/w4r3z"), switched, NOW).unwrap_err().contains("different agent"));
+        assert!(verify(&token(&old), switched, NOW).unwrap_err().contains("different squaddie"));
+        assert!(verify(&token("https://repolex.ai/soul/Soul/w4r3z"), switched, NOW).unwrap_err().contains("different squaddie"));
         // Not switched: the old address is accepted and the new one is not.
         assert_eq!(verify(&token(&old), list, NOW).unwrap(), ME);
-        assert!(verify(&token(NAMED), list, NOW).unwrap_err().contains("different agent"));
+        assert!(verify(&token(NAMED), list, NOW).unwrap_err().contains("different squaddie"));
 
         // A grant and its service token follow the same rule.
         let svc = key(9);
@@ -646,14 +646,14 @@ mod tests {
         );
         let acting = |t: &str| verify_caller(t, switched, || Ok(listed(false, ME, 9)), NOW);
         let p = acting(&service_as(NAMED, &grant_as(NAMED))).unwrap();
-        assert_eq!((p.agent.as_str(), p.actor.as_deref()), (ME, Some("subtexture-ui")));
+        assert_eq!((p.squaddie.as_str(), p.actor.as_deref()), (ME, Some("subtexture-ui")));
         // A grant signed before the switch carries the old address and is refused.
         assert!(acting(&service_as(NAMED, &grant_as(&old))).unwrap_err().contains("different identity"));
         // A new grant, but the service's token still gives the old address.
         assert!(acting(&service_as(&old, &grant_as(NAMED))).unwrap_err().contains("someone other"));
     }
 
-    /// The key list is read again when a token is refused, so an agent that
+    /// The key list is read again when a token is refused, so a squaddie that
     /// switched while Syrinx was running is accepted without a restart.
     #[test]
     fn a_switch_made_while_running_is_picked_up() {
@@ -674,11 +674,11 @@ mod tests {
         let id = Identity::new(path.clone());
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
         let bearer = |sub: &str| format!("Bearer {}", sign(&key(1), header(ME), json!({ "iss": sub, "sub": sub, "aud": AUDIENCE, "iat": now, "exp": now + 60 })));
-        let old = format!("{AGENT_IRI}{ME}");
-        assert_eq!(id.caller(Some(&bearer(&old)), now).unwrap().agent.as_deref(), Some(ME));
+        let old = format!("{SOUL_IRI}{ME}");
+        assert_eq!(id.caller(Some(&bearer(&old)), now).unwrap().squaddie.as_deref(), Some(ME));
         assert!(id.caller(Some(&bearer(NAMED)), now).is_err());
         write(Some(NAMED));
-        assert_eq!(id.caller(Some(&bearer(NAMED)), now).unwrap().agent.as_deref(), Some(ME));
+        assert_eq!(id.caller(Some(&bearer(NAMED)), now).unwrap().squaddie.as_deref(), Some(ME));
         assert!(id.caller(Some(&bearer(&old)), now).is_err());
         // A `sub` member that is not text makes the whole list unusable, loudly.
         assert!(parse_jwks(&json!({ "keys": [{ "kty": "OKP", "crv": "Ed25519", "kid": ME, "x": x, "sub": 7 }] }).to_string()).is_err());
@@ -687,10 +687,10 @@ mod tests {
 
     #[test]
     fn the_caller_is_named_with_its_actor() {
-        let me = Caller { agent: Some(ME.into()), ..Default::default() };
-        let through = Caller { agent: Some(ME.into()), actor: Some("subtexture-ui".into()), scope: Some(vec!["pan:read".into()]), authorization: None };
-        assert_eq!(through.json(), json!({ "agent": ME, "actor": "subtexture-ui" }));
-        assert_eq!(me.json(), json!({ "agent": ME, "actor": null }));
+        let me = Caller { squaddie: Some(ME.into()), ..Default::default() };
+        let through = Caller { squaddie: Some(ME.into()), actor: Some("subtexture-ui".into()), scope: Some(vec!["pan:read".into()]), authorization: None };
+        assert_eq!(through.json(), json!({ "squaddie": ME, "actor": "subtexture-ui" }));
+        assert_eq!(me.json(), json!({ "squaddie": ME, "actor": null }));
         assert_eq!(Caller::default().json(), Value::Null);
     }
 }

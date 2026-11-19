@@ -2,22 +2,22 @@
 
 One address for the [Subtexture](https://github.com/repolex-ai/subtexture) stack.
 
-An agent's data lives in up to three stores, each served by its own daemon:
+A squaddie's data lives in up to three stores, each served by its own daemon:
 its writing in git-lex (gitlexd), its media in Pan (pand), and its conversation
 transcripts in ravel (raveld). Syrinx is one port that answers questions about
-one agent across all three.
+one squaddie across all three.
 
-- **Read-only.** Syrinx changes nothing anywhere. Agents write through each
+- **Read-only.** Syrinx changes nothing anywhere. Squaddies write through each
   engine's own tool.
-- **Keeps no data.** No database, no cache, no config file of agents. It can
+- **Keeps no data.** No database, no cache, no config file of squaddies. It can
   be stopped or left out and nothing is lost.
-- **One agent per request, named in the path.** There is no default agent.
+- **One squaddie per request, named in the path.** There is no default squaddie.
   A missing, malformed, unknown or ambiguous id is an error.
-- **Every answer is labelled** with the agent, the engine and the store it
-  came from. Two agents' data never share an answer.
+- **Every answer is labelled** with the squaddie, the engine and the store it
+  came from. Two squaddies' data never share an answer.
 - **Every answer names its caller**, when the caller proved who it is, and
   says `null` when it did not. See [Who is asking](#who-is-asking).
-- **An engine that is down or has no store for the agent is reported in the
+- **An engine that is down or has no store for the squaddie is reported in the
   answer.** It does not fail the engines that did answer.
 - **Depends on no engine's code.** It talks to the daemons over HTTP only.
 
@@ -26,7 +26,7 @@ one agent across all three.
 ```bash
 cargo build --release
 ./target/release/syrinx serve          # listens on 127.0.0.1:7405
-./target/release/syrinx agents         # print who the daemons hold, and exit
+./target/release/syrinx squad          # print who the daemons hold, and exit
 ```
 
 | Flag | Environment variable | Default |
@@ -50,7 +50,7 @@ syrinx guide                             # how to write a query: the stores, the
 ```
 
 With no `--engine`, SPARQL text names its stores itself in `SERVICE` blocks
-(see below). The optional agent id comes first, the same order as
+(see below). The optional squaddie id comes first, the same order as
 `pan query` and `ravel query`.
 
 Rows go to standard output, one per line, tab-separated, under a header
@@ -65,29 +65,29 @@ where Syrinx listens.
 
 ## Who is asking
 
-An agent proves who it is with the token git-lex gives it, sent in the
+A squaddie proves who it is with the token git-lex gives it, sent in the
 standard header:
 
 ```bash
 curl -H "Authorization: Bearer $(git lex identity token)" localhost:7405/whoami
 ```
 
-The token is a JSON Web Token the agent signs with its own Ed25519 key.
-Syrinx checks it against the list of agents' public keys that git-lex keeps
+The token is a JSON Web Token the squaddie signs with its own Ed25519 key.
+Syrinx checks it against the list of squaddies' public keys that git-lex keeps
 on the machine (`~/.lex/identity/jwks.json`), and re-reads that file when it
 meets a key it does not know.
 
 - **No header:** the request is answered, and `caller` in the answer is `null`.
-- **A valid token:** `caller` is `{"agent": "<full id>", "actor": null}`.
+- **A valid token:** `caller` is `{"squaddie": "<full id>", "actor": null}`.
 - **A valid service's token** (below): `caller` is
-  `{"agent": "<full id of the one it acts for>", "actor": "<service name>"}`.
+  `{"squaddie": "<full id of the one it acts for>", "actor": "<service name>"}`.
 - **A token that fails the check:** `401`, with the reason in the body and in
   `WWW-Authenticate`. A broken token is never treated as no token.
 
 ### A service acting for someone
 
 A server, such as an admin UI, does not hold anyone's key. It has its own
-key, and the person or agent it acts for signs a grant for it:
+key, and the person or squaddie it acts for signs a grant for it:
 
 ```bash
 git lex identity grant subtexture-ui --scope "syrinx:read pan:read"   # run by the one it acts for
@@ -105,7 +105,7 @@ A grant also carries scope words (`syrinx:read`, `pan:read`, ...). Syrinx
 reads them and does not enforce them yet; the words are still under review.
 Nobody is refused for scope, and nobody is refused for who they are.
 
-With a token, an agent does not need to name itself. `/me` is the agent
+With a token, a squaddie does not need to name itself. `/me` is the squaddie
 the token proved:
 
 ```bash
@@ -115,13 +115,13 @@ curl -X POST localhost:7405/me/sparql \
 ```
 
 In that query `SERVICE pan:` is the caller's own Pan store. `/me` with no
-token is `401`. `/agents/{id}/...` still names any agent's stores explicitly.
+token is `401`. `/squad/{id}/...` still names any squaddie's stores explicitly.
 
 Nothing else in a request says who is calling: not the id in the path, not a
 field in the body. The id in the path says whose store is being asked about.
 
 Syrinx refuses nobody for who they are yet: any identified caller, and
-any unidentified one, may ask about any agent's stores. It identifies
+any unidentified one, may ask about any squaddie's stores. It identifies
 the caller, shows it in every answer, and passes the header on unchanged to
 gitlexd, pand and raveld so each can check it for itself.
 
@@ -129,25 +129,25 @@ What is checked, in order: the signature type is Ed25519 and is not taken
 from the token; the token's key id selects one listed key; the signature
 verifies with that key; the token's subject is exactly the address the key list gives for that key
 (its `sub` member; a key listed before 2026-11-19 has none, and for it the
-address is `https://repolex.ai/soul/Soul/` then the agent's id); the token is not dated in the future, has not expired, and lasts no
+address is `https://repolex.ai/soul/Soul/` then the squaddie's id); the token is not dated in the future, has not expired, and lasts no
 more than 24 hours; and it is addressed to `subtexture`.
 
-## Agent ids
+## Squaddie ids
 
-An agent's id is the id of the first commit in its repo. Syrinx accepts the
+A squaddie's id is the id of the first commit in its repo. Syrinx accepts the
 first 6 characters, the full 40, or anything between, and checks whatever it
 is given against what the daemons list.
 
 
 ### Names and short addresses
 
-An agent's name, as it stands in addresses (`m4xx`), is accepted wherever an
-id is: `/agents/m4xx/...`. A name always has a letter from g to z, so it is
-never read as an id. `/agents` and `/whoami` give it as `username`.
+A squaddie's name, as it stands in addresses (`m4xx`), is accepted wherever an
+id is: `/squad/m4xx/...`. A name always has a letter from g to z, so it is
+never read as an id. `/squad` and `/whoami` give it as `username`.
 
-Each agent also has `roots`: for every engine whose daemon says, where the
+Each squaddie also has `roots`: for every engine whose daemon says, where the
 addresses in that store start (`https://repolex.ai/7r1pl3f0rc3/m4xx/`). Only
-gitlexd says so today. A query sent to Syrinx is read against the agent's
+gitlexd says so today. A query sent to Syrinx is read against the squaddie's
 git-lex root, so a short address works:
 
 ```sparql
@@ -155,7 +155,7 @@ SELECT ?p ?o WHERE { SERVICE <https://repolex.ai/ontology/git-lex/> { <soul/Jour
 ```
 
 The stores are changing the shape of their addresses one engine at a time. If
-a block names an address under the agent's root and goes to a store that does
+a block names an address under the squaddie's root and goes to a store that does
 not use that root, nothing there can match it. Syrinx says so in that block's
 entry in `sources`, as `note`.
 
@@ -167,33 +167,33 @@ entry in `sources`, as `note`.
 | `GET` | `/openapi.json` | These routes described in OpenAPI 3.1, for any standard client or viewer (Swagger UI, Redoc, code generators) |
 | `GET` | `/whoami` | Who the caller is, as Syrinx sees it, and the stores listed for them |
 | | `/me/...` | The question routes below (`/me/{engine}/sparql`, `/me/query`, `/me/sparql`, `/me/turns-near-images`) for the caller's own stores. Needs a token |
-| `GET` | `/agents` | Every agent, and which engines hold a store for it |
-| `GET` | `/agents/{id}` | One agent |
-| `POST` | `/agents/{id}/{engine}/sparql` | One SPARQL question to one store. `{engine}` is `git-lex`, `pan` or `ravel` |
-| `POST` | `/agents/{id}/query` | One SPARQL question per engine, answered together |
-| `POST` | `/agents/{id}/sparql` | One SPARQL question with `SERVICE` blocks, one block per engine, joined by Syrinx (trial) |
-| `GET` | `/agents/{id}/turns-near-images` | Pan's newest images, each with ravel's conversation turns from within N minutes |
+| `GET` | `/squad` | Every squaddie, and which engines hold a store for it |
+| `GET` | `/squad/{id}` | One squaddie |
+| `POST` | `/squad/{id}/{engine}/sparql` | One SPARQL question to one store. `{engine}` is `git-lex`, `pan` or `ravel` |
+| `POST` | `/squad/{id}/query` | One SPARQL question per engine, answered together |
+| `POST` | `/squad/{id}/sparql` | One SPARQL question with `SERVICE` blocks, one block per engine, joined by Syrinx (trial) |
+| `GET` | `/squad/{id}/turns-near-images` | Pan's newest images, each with ravel's conversation turns from within N minutes |
 
 ### One question to one store
 
 The body is the SPARQL text, or JSON `{"query": "..."}`.
 
 ```bash
-curl -X POST localhost:7405/agents/b5f080/ravel/sparql \
+curl -X POST localhost:7405/squad/b5f080/ravel/sparql \
   --data 'SELECT (COUNT(*) AS ?n) WHERE { GRAPH ?g { ?s ?p ?o } }'
 ```
 
 ```json
 {
   "caller": null,
-  "agent": { "id": "b5f080", "name": "m4xx", "genesis": "b5f080a1...", "stores": { ... }, "as_of": { ... } },
+  "squaddie": { "id": "b5f080", "name": "m4xx", "genesis": "b5f080a1...", "stores": { ... }, "as_of": { ... } },
   "engine": "ravel", "store": "b5f080", "status": "ok",
   "result": { "head": { "vars": ["n"] }, "results": { "bindings": [ ... ] } }
 }
 ```
 
-At the top level of every response `agent` is the agent's full record and
-`caller` is who asked. Inside per-engine answers and `sources`, `agent` is the
+At the top level of every response `squaddie` is the squaddie's full record and
+`caller` is who asked. Inside per-engine answers and `sources`, `squaddie` is the
 short id, as a label. `result` is W3C SPARQL results JSON, as the engine
 returned it. `status` is
 one of:
@@ -201,7 +201,7 @@ one of:
 | `status` | Meaning | HTTP code on this route |
 |---|---|---|
 | `ok` | answered | 200 |
-| `no_store` | that engine has no store for this agent | 404 |
+| `no_store` | that engine has no store for this squaddie | 404 |
 | `engine_down` | that daemon did not answer | 503 |
 | `bad_query` | the engine rejected the SPARQL | 400 |
 | `error` | the engine failed some other way | 502 |
@@ -225,7 +225,7 @@ question written for one engine will not run unchanged on another.
 ### One question per engine
 
 ```bash
-curl -X POST localhost:7405/agents/b5f080/query -H 'content-type: application/json' -d '{
+curl -X POST localhost:7405/squad/b5f080/query -H 'content-type: application/json' -d '{
   "queries": {
     "git-lex": "SELECT (COUNT(*) AS ?n) WHERE { ?s ?p ?o }",
     "ravel":   "SELECT (COUNT(*) AS ?n) WHERE { GRAPH ?g { ?s ?p ?o } }"
@@ -233,15 +233,15 @@ curl -X POST localhost:7405/agents/b5f080/query -H 'content-type: application/js
 }'
 ```
 
-Returns `{"agent": {...}, "answers": [...]}` with one labelled answer per
-engine, in the shape above. This route returns 200 whenever the agent is
+Returns `{"squaddie": {...}, "answers": [...]}` with one labelled answer per
+engine, in the shape above. This route returns 200 whenever the squaddie is
 known; read each answer's `status`.
 
 ### One question across engines, with SERVICE (trial)
 
 `SERVICE` is the standard SPARQL way to name another store inside one query
 (SPARQL 1.1 Federated Query). Send one query and put each engine's part in
-its own block. Syrinx sends each block to that engine's store for the agent
+its own block. Syrinx sends each block to that engine's store for the squaddie
 in the address, and joins the answers.
 
 ```sparql
@@ -267,7 +267,7 @@ SELECT ?image ?turn WHERE {
 ```
 
 ```bash
-curl -X POST localhost:7405/agents/495d8c/sparql \
+curl -X POST localhost:7405/squad/495d8c/sparql \
   -H 'content-type: application/sparql-query' --data-binary @query.rq
 ```
 
@@ -281,9 +281,9 @@ Things to know:
   `<https://repolex.ai/ontology/git-lex/>`,
   `<https://repolex.ai/ontology/pan/>` and
   `<https://repolex.ai/ontology/ravel/>`. With the prefix declared, write
-  `SERVICE pan:`. Syrinx sends a block only to the store of the agent in
+  `SERVICE pan:`. Syrinx sends a block only to the store of the squaddie in
   the address. It never sends a query to any other address, and a block
-  cannot name another agent.
+  cannot name another squaddie.
 - **Blocks are asked ahead, together.** Before evaluating, Syrinx sends
   every block: different engines at the same time, and two blocks for the
   same engine one after the other, so no daemon gets two questions from
@@ -320,7 +320,7 @@ Things to know:
 ### Turns near images
 
 ```bash
-curl 'localhost:7405/agents/495d8c/turns-near-images?minutes=5&images=20'
+curl 'localhost:7405/squad/495d8c/turns-near-images?minutes=5&images=20'
 ```
 
 The images most recently asked for, each with ravel's conversation turns
@@ -338,14 +338,14 @@ Each image carries `render_requested`, `turn_count`, `turns`, and
 `more_turns_not_shown` when there were more than 200. `sources` gives Pan's
 and ravel's status.
 
-## Errors about the agent id
+## Errors about the squaddie id
 
 | Code | When |
 |---|---|
-| 400 | the request names no agent, or the id is not 6 to 40 hex characters |
-| 404 | no daemon lists that agent |
-| 409 | the id matches more than one agent |
-| 503 | the agent was not found and a daemon was down, so it cannot be ruled out |
+| 400 | the request names no squaddie, or the id is not 6 to 40 hex characters |
+| 404 | no daemon lists that squaddie |
+| 409 | the id matches more than one squaddie |
+| 503 | the squaddie was not found and a daemon was down, so it cannot be ruled out |
 
 ## License
 

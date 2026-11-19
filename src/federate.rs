@@ -1,10 +1,10 @@
-//! One SPARQL question across an agent's stores, the standard way.
+//! One SPARQL question across a squaddie's stores, the standard way.
 //!
 //! SPARQL 1.1 Federated Query lets one query name other endpoints with
 //! `SERVICE <iri> { ... }`. Syrinx evaluates the caller's query with
 //! oxigraph's evaluator (the `spareval` crate) over an EMPTY dataset, so
 //! Syrinx still holds no data, and answers each SERVICE block by sending it
-//! to one of the agent's stores:
+//! to one of the squaddie's stores:
 //!
 //!   SERVICE <https://repolex.ai/ontology/git-lex/> { ... }   on gitlexd
 //!   SERVICE <https://repolex.ai/ontology/pan/>     { ... }   on pand
@@ -14,8 +14,8 @@
 //! Pan and 2026-11-13 for all three), so a query that declares `PREFIX pan:`
 //! writes `SERVICE pan: { ... }`.
 //!
-//! The agent is the one in the request path. A SERVICE block cannot name
-//! another agent, and any other IRI is refused: Syrinx never sends a query
+//! The squaddie is the one in the request path. A SERVICE block cannot name
+//! another squaddie, and any other IRI is refused: Syrinx never sends a query
 //! to an address the query supplies.
 //!
 //! What the evaluator does and does not do (read from spareval 0.2.8):
@@ -26,7 +26,7 @@
 //!     join. Identical blocks are asked once per request and reused here.
 
 use crate::access::Caller;
-use crate::directory::{Agent, Directory};
+use crate::directory::{Squaddie, Directory};
 use crate::engines::{Engine, Engines};
 use crate::serve::ask;
 use oxrdf::{Dataset, NamedNode, Variable};
@@ -77,7 +77,7 @@ struct Call {
 struct Handler {
     engines: Arc<Engines>,
     dir: Arc<Directory>,
-    agent: Agent,
+    squaddie: Squaddie,
     caller: Caller,
     rt: tokio::runtime::Handle,
     cache: Mutex<HashMap<(Engine, String), Result<Rows, String>>>,
@@ -95,7 +95,7 @@ impl DefaultServiceHandler for Handler {
     ) -> Result<QuerySolutionIter<'static>, ServiceError> {
         let engine = engine_for(service_name.as_str()).ok_or_else(|| {
             ServiceError(format!(
-                "SERVICE <{}> is not one of this agent's stores. Syrinx answers SERVICE <https://repolex.ai/ontology/git-lex/>, <https://repolex.ai/ontology/pan/> and <https://repolex.ai/ontology/ravel/>, for the agent in the request path, and never sends a query to any other address",
+                "SERVICE <{}> is not one of this squaddie's stores. Syrinx answers SERVICE <https://repolex.ai/ontology/git-lex/>, <https://repolex.ai/ontology/pan/> and <https://repolex.ai/ontology/ravel/>, for the squaddie in the request path, and never sends a query to any other address",
                 service_name.as_str()
             ))
         })?;
@@ -122,24 +122,24 @@ impl Handler {
     /// Send one block to its engine, and keep the answer for the rest of
     /// this request.
     /// While stores change the shape of their addresses one engine at a
-    /// time, a block can name an address under this agent's root and be sent
+    /// time, a block can name an address under this squaddie's root and be sent
     /// to a store that does not use that root. Nothing there can match it,
     /// and the answer would not say so. This says so.
     fn other_root(&self, engine: Engine, text: &str) -> Option<String> {
-        let root = self.agent.root()?;
-        let theirs = self.agent.roots.get(&engine).map(String::as_str);
+        let root = self.squaddie.root()?;
+        let theirs = self.squaddie.roots.get(&engine).map(String::as_str);
         if theirs == Some(root) || !text.contains(&format!("<{root}")) {
             return None;
         }
         Some(match theirs {
-            Some(theirs) => format!("this block names an address under {root}, and {}'s store for this agent starts its addresses with {theirs}, so that address matches nothing there", engine.daemon()),
+            Some(theirs) => format!("this block names an address under {root}, and {}'s store for this squaddie starts its addresses with {theirs}, so that address matches nothing there", engine.daemon()),
             None => format!("this block names an address under {root}, and {} does not say where its store's addresses start, so that address may match nothing there", engine.daemon()),
         })
     }
 
     async fn fetch(&self, engine: Engine, text: String) -> Result<Rows, String> {
         let started = Instant::now();
-        let answer = ask(&self.engines, &self.dir, &self.caller, &self.agent, engine, &text).await;
+        let answer = ask(&self.engines, &self.dir, &self.caller, &self.squaddie, engine, &text).await;
         let ms = started.elapsed().as_millis();
         let outcome: Result<Rows, String> = match (&answer.result, answer.status) {
             (Some(v), "ok") => parse(v).map_err(|e| format!("{} answered in a shape that is not SPARQL results: {e}", engine.daemon())),
@@ -253,15 +253,15 @@ pub enum Outcome {
     Ran { result: Option<Value>, error: Option<String>, sources: Vec<Value> },
 }
 
-/// Evaluate one federated query for one agent. Blocking: call it from
+/// Evaluate one federated query for one squaddie. Blocking: call it from
 /// `tokio::task::spawn_blocking`.
-pub fn run(engines: Arc<Engines>, dir: Arc<Directory>, agent: Agent, caller: Caller, rt: tokio::runtime::Handle, query: &str) -> Outcome {
+pub fn run(engines: Arc<Engines>, dir: Arc<Directory>, squaddie: Squaddie, caller: Caller, rt: tokio::runtime::Handle, query: &str) -> Outcome {
     // A short address (<soul/Note/x>) is read against the root of the store
     // being asked, never the caller's (goodlux, 2026-11-18).
-    let parser = match agent.root() {
+    let parser = match squaddie.root() {
         Some(root) => match SparqlParser::new().with_base_iri(root) {
             Ok(p) => p,
-            Err(e) => return Outcome::BadQuery(format!("this agent's root address {root} is not usable: {e}")),
+            Err(e) => return Outcome::BadQuery(format!("this squaddie's root address {root} is not usable: {e}")),
         },
         None => SparqlParser::new(),
     };
@@ -270,7 +270,7 @@ pub fn run(engines: Arc<Engines>, dir: Arc<Directory>, agent: Agent, caller: Cal
         Err(e) => return Outcome::BadQuery(e.to_string()),
     };
     let calls = Arc::new(Mutex::new(Vec::new()));
-    let handler = Handler { engines, dir, agent, caller, rt, cache: Mutex::new(HashMap::new()), calls: Arc::clone(&calls) };
+    let handler = Handler { engines, dir, squaddie, caller, rt, cache: Mutex::new(HashMap::new()), calls: Arc::clone(&calls) };
     handler.ask_ahead(&parsed);
     let evaluator = QueryEvaluator::new().with_default_service_handler(handler);
     let empty = Dataset::new();

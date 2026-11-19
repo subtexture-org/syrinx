@@ -4,20 +4,20 @@
 //!   GET  /openapi.json                     this surface, described in OpenAPI 3.1
 //!   GET  /whoami                           who the caller is, as Syrinx sees it
 //!   ...  /me/...                           the four question routes below, for the caller's own stores
-//!   GET  /agents                           every agent, and which engines hold a store for it
-//!   GET  /agents/{id}                      one agent
-//!   POST /agents/{id}/{engine}/sparql      one SPARQL question to one of that agent's stores
-//!   POST /agents/{id}/query                one SPARQL question per engine, answered together
-//!   POST /agents/{id}/sparql               one SPARQL question with SERVICE blocks, joined here
-//!   GET  /agents/{id}/turns-near-images    a question that needs two engines: Pan's images,
+//!   GET  /squad                           every squaddie, and which engines hold a store for it
+//!   GET  /squad/{id}                      one squaddie
+//!   POST /squad/{id}/{engine}/sparql      one SPARQL question to one of that squaddie's stores
+//!   POST /squad/{id}/query                one SPARQL question per engine, answered together
+//!   POST /squad/{id}/sparql               one SPARQL question with SERVICE blocks, joined here
+//!   GET  /squad/{id}/turns-near-images    a question that needs two engines: Pan's images,
 //!                                          and ravel's turns within N minutes of each
 //!
 //! Rules this file holds to:
-//!   - A request names its agent in the path. No route works without one,
-//!     and there is no default agent.
-//!   - Every answer says which agent, which engine and which store it came
-//!     from. Two agents' data never share an answer.
-//!   - An engine that is down, or has no store for the agent, is reported in
+//!   - A request names its squaddie in the path. No route works without one,
+//!     and there is no default squaddie.
+//!   - Every answer says which squaddie, which engine and which store it came
+//!     from. Two squaddies' data never share an answer.
+//!   - An engine that is down, or has no store for the squaddie, is reported in
 //!     the answer. It does not fail the engines that did answer.
 //!   - Every read of a store goes through `ask`, and `ask` calls
 //!     `access::allow` first.
@@ -25,7 +25,7 @@
 //!     header (see access.rs). Every answer names its caller, or says null.
 
 use crate::access::{self, Caller, Identity};
-use crate::directory::{Agent, Directory, ResolveError};
+use crate::directory::{Squaddie, Directory, ResolveError};
 use crate::engines::{Engine, EngineError, Engines};
 use crate::federate;
 use axum::extract::{Extension, Path, Query, Request, State};
@@ -48,14 +48,14 @@ fn err(status: StatusCode, msg: impl Into<String>) -> Response {
     (status, Json(json!({ "error": msg.into() }))).into_response()
 }
 
-/// One engine's answer about one agent.
+/// One engine's answer about one squaddie.
 #[derive(Clone, Serialize)]
 pub(crate) struct Answer {
-    /// Who asked: `{"agent": "<full id>"}` when a token proved it, else null.
+    /// Who asked: `{"squaddie": "<full id>"}` when a token proved it, else null.
     caller: Value,
-    pub(crate) agent: String,
+    pub(crate) squaddie: String,
     pub(crate) engine: Engine,
-    /// The store id as that engine spells it; null when the engine has none for this agent.
+    /// The store id as that engine spells it; null when the engine has none for this squaddie.
     store: Option<String>,
     /// How current that store is, as its daemon reported it just before the
     /// question was sent: gitlexd's synced commit, raveld's last mirror time.
@@ -84,23 +84,23 @@ impl Answer {
 
     /// The label and status without the rows.
     pub(crate) fn summary(&self) -> Value {
-        json!({ "caller": self.caller, "agent": self.agent, "engine": self.engine, "store": self.store, "as_of": self.as_of, "status": self.status, "error": self.error })
+        json!({ "caller": self.caller, "squaddie": self.squaddie, "engine": self.engine, "store": self.store, "as_of": self.as_of, "status": self.status, "error": self.error })
     }
 }
 
-/// The only way Syrinx reads an agent's store.
-pub(crate) async fn ask(engines: &Engines, dir: &Directory, caller: &Caller, agent: &Agent, engine: Engine, query: &str) -> Answer {
+/// The only way Syrinx reads a squaddie's store.
+pub(crate) async fn ask(engines: &Engines, dir: &Directory, caller: &Caller, squaddie: &Squaddie, engine: Engine, query: &str) -> Answer {
     let mut a = Answer {
         caller: caller.json(),
-        agent: agent.id.clone(),
+        squaddie: squaddie.id.clone(),
         engine,
-        store: agent.stores.get(&engine).cloned(),
-        as_of: agent.as_of.get(&engine).cloned(),
+        store: squaddie.stores.get(&engine).cloned(),
+        as_of: squaddie.as_of.get(&engine).cloned(),
         status: "ok",
         error: None,
         result: None,
     };
-    if let Err(why) = access::allow(caller, agent, engine) {
+    if let Err(why) = access::allow(caller, squaddie, engine) {
         a.status = "denied";
         a.error = Some(why);
         return a;
@@ -113,7 +113,7 @@ pub(crate) async fn ask(engines: &Engines, dir: &Directory, caller: &Caller, age
             }
             _ => {
                 a.status = "no_store";
-                a.error = Some(format!("{} has no store for agent {}", engine.daemon(), agent.id));
+                a.error = Some(format!("{} has no store for squaddie {}", engine.daemon(), squaddie.id));
             }
         }
         return a;
@@ -128,31 +128,31 @@ pub(crate) async fn ask(engines: &Engines, dir: &Directory, caller: &Caller, age
     a
 }
 
-/// Load the directory and find the agent the path names, or refuse.
-async fn find(engines: &Engines, id: &str) -> Result<(Directory, Agent), Response> {
+/// Load the directory and find the squaddie the path names, or refuse.
+async fn find(engines: &Engines, id: &str) -> Result<(Directory, Squaddie), Response> {
     let dir = Directory::load(engines).await;
-    let agent = match dir.resolve(id) {
+    let squaddie = match dir.resolve(id) {
         Ok(a) => a.clone(),
         Err(ResolveError::Malformed) => {
             return Err(err(
                 StatusCode::BAD_REQUEST,
-                format!("malformed agent id {id:?}: expected 6 to 40 hex characters, the start of the agent's first-commit id"),
+                format!("malformed squaddie id {id:?}: expected 6 to 40 hex characters, the start of the squaddie's first-commit id"),
             ))
         }
         Err(ResolveError::Unknown) => {
-            return Err(err(StatusCode::NOT_FOUND, format!("unknown agent {id}: no daemon lists it. GET /agents shows the ones that are known")))
+            return Err(err(StatusCode::NOT_FOUND, format!("unknown squaddie {id}: no daemon lists it. GET /squad shows the ones that are known")))
         }
         Err(ResolveError::CannotTell(down)) => {
             return Err(err(
                 StatusCode::SERVICE_UNAVAILABLE,
-                format!("agent {id} is not listed by the daemons that answered, and {} did not answer, so it cannot be ruled out", down.join(" and ")),
+                format!("squaddie {id} is not listed by the daemons that answered, and {} did not answer, so it cannot be ruled out", down.join(" and ")),
             ))
         }
         Err(ResolveError::Ambiguous) => {
-            return Err(err(StatusCode::CONFLICT, format!("agent id {id} matches more than one agent; nothing was read")))
+            return Err(err(StatusCode::CONFLICT, format!("squaddie id {id} matches more than one squaddie; nothing was read")))
         }
     };
-    Ok((dir, agent))
+    Ok((dir, squaddie))
 }
 
 async fn health(State(engines): State<Shared>, Extension(identity): Extension<Arc<Identity>>) -> Json<Value> {
@@ -161,33 +161,33 @@ async fn health(State(engines): State<Shared>, Extension(identity): Extension<Ar
         "ok": true,
         "version": env!("CARGO_PKG_VERSION"),
         "identity": identity.status(),
-        "agents": dir.listed().len(),
+        "squaddies": dir.listed().len(),
         "engines": dir.engines,
     }))
 }
 
 /// Who the caller is, as Syrinx sees it, and the stores listed for them.
 async fn whoami(State(engines): State<Shared>, Extension(caller): Extension<Caller>) -> Json<Value> {
-    let Some(id) = &caller.agent else {
+    let Some(id) = &caller.squaddie else {
         return Json(json!({
             "caller": null,
-            "note": "no Authorization header was sent, so the caller is unidentified. An agent sends \"Authorization: Bearer <token>\", where the token is what `git lex identity token` prints",
+            "note": "no Authorization header was sent, so the caller is unidentified. A squaddie sends \"Authorization: Bearer <token>\", where the token is what `git lex identity token` prints",
         }));
     };
     let dir = Directory::load(&engines).await;
-    let agent = dir.resolve(id).ok().cloned();
+    let squaddie = dir.resolve(id).ok().cloned();
     // `scope` is what a service's grant says it may do, shown and not enforced.
-    Json(json!({ "caller": caller.json(), "scope": caller.scope, "agent": agent }))
+    Json(json!({ "caller": caller.json(), "scope": caller.scope, "squaddie": squaddie }))
 }
 
-async fn agents(State(engines): State<Shared>) -> Json<Value> {
+async fn squad(State(engines): State<Shared>) -> Json<Value> {
     let dir = Directory::load(&engines).await;
-    Json(json!({ "agents": dir.listed(), "engines": dir.engines }))
+    Json(json!({ "squad": dir.listed(), "engines": dir.engines }))
 }
 
-async fn agent(State(engines): State<Shared>, Path(id): Path<String>) -> Response {
+async fn squaddie(State(engines): State<Shared>, Path(id): Path<String>) -> Response {
     match find(&engines, &id).await {
-        Ok((dir, agent)) => Json(json!({ "agent": agent, "engines": dir.engines })).into_response(),
+        Ok((dir, squaddie)) => Json(json!({ "squaddie": squaddie, "engines": dir.engines })).into_response(),
         Err(r) => r,
     }
 }
@@ -223,15 +223,15 @@ async fn sparql_one(
         Ok(q) => q,
         Err(r) => return r,
     };
-    let (dir, agent) = match find(&engines, &id).await {
+    let (dir, squaddie) = match find(&engines, &id).await {
         Ok(x) => x,
         Err(r) => return r,
     };
-    let answer = ask(&engines, &dir, &caller, &agent, engine, &query).await;
-    // One shape on every route: at the top level `agent` is the full record.
+    let answer = ask(&engines, &dir, &caller, &squaddie, engine, &query).await;
+    // One shape on every route: at the top level `squaddie` is the full record.
     // Inside per-engine answers and sources it stays the short id, as a label.
     let mut body = json!(answer);
-    body["agent"] = json!(agent);
+    body["squaddie"] = json!(squaddie);
     (answer.http_status(), Json(body)).into_response()
 }
 
@@ -247,18 +247,18 @@ async fn sparql_federated(
         Ok(q) => q,
         Err(r) => return r,
     };
-    let (dir, agent) = match find(&engines, &id).await {
+    let (dir, squaddie) = match find(&engines, &id).await {
         Ok(x) => x,
         Err(r) => return r,
     };
-    let (status, body) = run_federated(&engines, &caller, dir, &agent, query).await;
+    let (status, body) = run_federated(&engines, &caller, dir, &squaddie, query).await;
     (status, Json(body)).into_response()
 }
 
-/// Run one SERVICE query for one agent and shape the answer.
-async fn run_federated(engines: &Shared, caller: &Caller, dir: Directory, agent: &Agent, query: String) -> (StatusCode, Value) {
+/// Run one SERVICE query for one squaddie and shape the answer.
+async fn run_federated(engines: &Shared, caller: &Caller, dir: Directory, squaddie: &Squaddie, query: String) -> (StatusCode, Value) {
     let rt = tokio::runtime::Handle::current();
-    let (e2, a2, c2) = (Arc::clone(engines), agent.clone(), caller.clone());
+    let (e2, a2, c2) = (Arc::clone(engines), squaddie.clone(), caller.clone());
     let ran = tokio::task::spawn_blocking(move || federate::run(e2, Arc::new(dir), a2, c2, rt, &query)).await;
     match ran {
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, json!({ "error": format!("the query stopped unexpectedly: {e}") })),
@@ -272,7 +272,7 @@ async fn run_federated(engines: &Shared, caller: &Caller, dir: Directory, agent:
                 status,
                 json!({
                     "caller": caller.json(),
-                    "agent": agent,
+                    "squaddie": squaddie,
                     "status": if error.is_some() { "error" } else { "ok" },
                     "error": error,
                     "note": note,
@@ -306,14 +306,14 @@ async fn query_many(
             _ => return err(StatusCode::BAD_REQUEST, format!("the query for {name} must be SPARQL text")),
         }
     }
-    let (dir, agent) = match find(&engines, &id).await {
+    let (dir, squaddie) = match find(&engines, &id).await {
         Ok(x) => x,
         Err(r) => return r,
     };
     // One question per engine, so no daemon gets two at once: ask them all
     // together and wait for the slowest, not for the sum.
-    let answers = futures_util::future::join_all(wanted.iter().map(|(engine, q)| ask(&engines, &dir, &caller, &agent, *engine, q))).await;
-    Json(json!({ "caller": caller.json(), "agent": agent, "answers": answers })).into_response()
+    let answers = futures_util::future::join_all(wanted.iter().map(|(engine, q)| ask(&engines, &dir, &caller, &squaddie, *engine, q))).await;
+    Json(json!({ "caller": caller.json(), "squaddie": squaddie, "answers": answers })).into_response()
 }
 
 // ---------------------------------------------------------------------------
@@ -401,13 +401,13 @@ async fn turns_near_images(
         Ok(p) => p,
         Err(r) => return r,
     };
-    let (dir, agent) = match find(&engines, &id).await {
+    let (dir, squaddie) = match find(&engines, &id).await {
         Ok(x) => x,
         Err(r) => return r,
     };
     let dir = Arc::new(dir);
 
-    let pan = ask(&engines, &dir, &caller, &agent, Engine::Pan, &pan_newest_images(images)).await;
+    let pan = ask(&engines, &dir, &caller, &squaddie, Engine::Pan, &pan_newest_images(images)).await;
     let pan_store = pan.store.clone();
     let image_rows = bindings(&pan.result);
 
@@ -423,7 +423,7 @@ async fn turns_near_images(
     let gate = Arc::new(Semaphore::new(8));
     let mut jobs: JoinSet<(usize, Option<Answer>, Option<String>)> = JoinSet::new();
     for (i, created) in times.iter().cloned().enumerate() {
-        let (engines, dir, agent, caller, gate) = (engines.clone(), dir.clone(), agent.clone(), caller.clone(), gate.clone());
+        let (engines, dir, squaddie, caller, gate) = (engines.clone(), dir.clone(), squaddie.clone(), caller.clone(), gate.clone());
         jobs.spawn(async move {
             let when = match created.as_deref().map(DateTime::parse_from_rfc3339) {
                 Some(Ok(d)) => d.with_timezone(&Utc),
@@ -431,7 +431,7 @@ async fn turns_near_images(
             };
             let span = Duration::minutes(minutes);
             let _permit = gate.acquire().await;
-            let a = ask(&engines, &dir, &caller, &agent, Engine::Ravel, &ravel_window(when - span, when + span, text_chars)).await;
+            let a = ask(&engines, &dir, &caller, &squaddie, Engine::Ravel, &ravel_window(when - span, when + span, text_chars)).await;
             (i, Some(a), None)
         });
     }
@@ -452,16 +452,16 @@ async fn turns_near_images(
 
     // ravel's status for the whole request: the first failure, if any.
     let mut ravel_status = json!({
-        "agent": agent.id, "engine": Engine::Ravel, "store": agent.stores.get(&Engine::Ravel), "status": "ok", "error": null
+        "squaddie": squaddie.id, "engine": Engine::Ravel, "store": squaddie.stores.get(&Engine::Ravel), "status": "ok", "error": null
     });
-    if image_rows.is_empty() && !agent.stores.contains_key(&Engine::Ravel) {
-        ravel_status = ask(&engines, &dir, &caller, &agent, Engine::Ravel, "ASK {}").await.summary();
+    if image_rows.is_empty() && !squaddie.stores.contains_key(&Engine::Ravel) {
+        ravel_status = ask(&engines, &dir, &caller, &squaddie, Engine::Ravel, "ASK {}").await.summary();
     }
 
     let mut out_images = Vec::new();
     for (row, (answer, problem)) in image_rows.iter().zip(per_image) {
         let mut image = json!({
-            "agent": agent.id,
+            "squaddie": squaddie.id,
             "engine": Engine::Pan,
             "store": pan_store,
             "image": cell(row, "image"),
@@ -476,7 +476,7 @@ async fn turns_near_images(
                     .take(MAX_TURNS_PER_IMAGE)
                     .map(|t| {
                         json!({
-                            "agent": a.agent, "engine": Engine::Ravel, "store": a.store,
+                            "squaddie": a.squaddie, "engine": Engine::Ravel, "store": a.store,
                             "turn": cell(t, "turn"), "timestamp": cell(t, "ts"),
                             "role": cell(t, "role"), "text": cell(t, "start"),
                         })
@@ -503,7 +503,7 @@ async fn turns_near_images(
     Json(json!({
         "question": "turns-near-images",
         "caller": caller.json(),
-        "agent": agent,
+        "squaddie": squaddie,
         "minutes": minutes,
         "note": "render_requested is pan:renderRequestDate. Images that do not carry it are not listed",
         "sources": [pan.summary(), ravel_status],
@@ -522,18 +522,18 @@ async fn openapi() -> Response {
 }
 
 // ---------------------------------------------------------------------------
-// /me: the caller's own stores. The agent is the one the token proved, so
-// the request names no id at all. Each route is the /agents/{id} route of
+// /me: the caller's own stores. The squaddie is the one the token proved, so
+// the request names no id at all. Each route is the /squad/{id} route of
 // the same name, with the id taken from the caller.
 // ---------------------------------------------------------------------------
 
 /// The caller's own id, or the 401 that asks for a token (RFC 6750: a
 /// request with no credentials gets the bare challenge).
 fn me(caller: &Caller) -> Result<String, Response> {
-    caller.agent.clone().ok_or_else(|| {
+    caller.squaddie.clone().ok_or_else(|| {
         let mut r = err(
             StatusCode::UNAUTHORIZED,
-            "/me means the caller's own stores, and this request did not say who is calling. Send \"Authorization: Bearer <token>\" (the token `git lex identity token` prints), or name the agent: /agents/{id}/...",
+            "/me means the caller's own stores, and this request did not say who is calling. Send \"Authorization: Bearer <token>\" (the token `git lex identity token` prints), or name the squaddie: /squad/{id}/...",
         );
         r.headers_mut().insert("www-authenticate", axum::http::HeaderValue::from_static("Bearer"));
         r
@@ -568,15 +568,15 @@ async fn me_turns_near_images(s: State<Shared>, Extension(caller): Extension<Cal
     }
 }
 
-async fn needs_agent() -> Response {
+async fn needs_squaddie() -> Response {
     err(
         StatusCode::BAD_REQUEST,
-        "this request names no agent, and Syrinx has no default agent. Ask about your own stores with /me/query or /me/sparql and a token, or put an agent's id in the path: /agents/{id}/query. GET /agents lists them",
+        "this request names no squaddie, and Syrinx has no default squaddie. Ask about your own stores with /me/query or /me/sparql and a token, or put a squaddie's id in the path: /squad/{id}/query. GET /squad lists them",
     )
 }
 
 async fn not_found() -> Response {
-    err(StatusCode::NOT_FOUND, "no such route. GET /health, GET /openapi.json, GET /whoami, the same four question routes under /me, GET /agents, GET /agents/{id}, POST /agents/{id}/{engine}/sparql, POST /agents/{id}/query, POST /agents/{id}/sparql, GET /agents/{id}/turns-near-images")
+    err(StatusCode::NOT_FOUND, "no such route. GET /health, GET /openapi.json, GET /whoami, the same four question routes under /me, GET /squad, GET /squad/{id}, POST /squad/{id}/{engine}/sparql, POST /squad/{id}/query, POST /squad/{id}/sparql, GET /squad/{id}/turns-near-images")
 }
 
 /// Every route that answers a question, with its method. The OpenAPI
@@ -585,12 +585,12 @@ const ROUTES: [(&str, &str); 13] = [
     ("get", "/health"),
     ("get", "/openapi.json"),
     ("get", "/whoami"),
-    ("get", "/agents"),
-    ("get", "/agents/{id}"),
-    ("post", "/agents/{id}/query"),
-    ("post", "/agents/{id}/sparql"),
-    ("get", "/agents/{id}/turns-near-images"),
-    ("post", "/agents/{id}/{engine}/sparql"),
+    ("get", "/squad"),
+    ("get", "/squad/{id}"),
+    ("post", "/squad/{id}/query"),
+    ("post", "/squad/{id}/sparql"),
+    ("get", "/squad/{id}/turns-near-images"),
+    ("post", "/squad/{id}/{engine}/sparql"),
     ("post", "/me/query"),
     ("post", "/me/sparql"),
     ("get", "/me/turns-near-images"),
@@ -627,8 +627,8 @@ pub fn router(engines: Engines, identity: Identity) -> Router {
         .route(ROUTES[0].1, get(health))
         .route(ROUTES[1].1, get(openapi))
         .route(ROUTES[2].1, get(whoami))
-        .route(ROUTES[3].1, get(agents))
-        .route(ROUTES[4].1, get(agent))
+        .route(ROUTES[3].1, get(squad))
+        .route(ROUTES[4].1, get(squaddie))
         .route(ROUTES[5].1, post(query_many))
         .route(ROUTES[6].1, post(sparql_federated))
         .route(ROUTES[7].1, get(turns_near_images))
@@ -637,8 +637,8 @@ pub fn router(engines: Engines, identity: Identity) -> Router {
         .route(ROUTES[10].1, post(me_sparql_federated))
         .route(ROUTES[11].1, get(me_turns_near_images))
         .route(ROUTES[12].1, post(me_sparql_one))
-        .route("/query", post(needs_agent).get(needs_agent))
-        .route("/sparql", post(needs_agent).get(needs_agent))
+        .route("/query", post(needs_squaddie).get(needs_squaddie))
+        .route("/sparql", post(needs_squaddie).get(needs_squaddie))
         .fallback(not_found)
         .with_state(Arc::new(engines))
         .layer(middleware::from_fn(gate))
