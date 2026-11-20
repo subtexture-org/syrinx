@@ -172,9 +172,10 @@ impl Engines {
             // the field is read per daemon and never by name alone.
             let text = |key: &str| row.get(key).and_then(Value::as_str).filter(|v| !v.is_empty()).map(str::to_string);
             let (username, root, squad) = match e {
-                Engine::GitLex => (text("username"), text("root"), text("squad")),
+                // raveld gives the same three as gitlexd since 0.10.0.
+                Engine::GitLex | Engine::Ravel => (text("username"), text("root"), text("squad")),
                 Engine::Horae => (text("username"), text("base"), None),
-                Engine::Pan | Engine::Ravel => (None, None, None),
+                Engine::Pan => (None, None, None),
             };
             // The folder has two names too: "path" from gitlexd and raveld,
             // "root" from pand and horaed.
