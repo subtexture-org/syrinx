@@ -3,15 +3,14 @@
 //!   GET  /health                           Syrinx, and whether each daemon answers
 //!   GET  /openapi.json                     this surface, described in OpenAPI 3.1
 //!   GET  /whoami                           who the caller is, as Syrinx sees it
-//!   ...  /me/...                           the four question routes below, for the caller's own stores
-//!   GET  /squad                           every squaddie, and which engines hold a store for it
-//!   GET  /squad/{name}                      one squaddie
-//!   POST /squad/{name}/{engine}/sparql      one SPARQL question to one of that squaddie's stores
-//!   POST /squad/{name}/query                one SPARQL question per engine, answered together
-//!   POST /squad/{name}/sparql               one SPARQL question with SERVICE blocks, joined here
-//!   POST /{app}/{squad}/{name}/sparql       one store, on the stack-wide path, answered as the daemon answers
-//!   GET  /squad/{name}/turns-near-images    a question that needs two engines: Pan's images,
-//!                                          and ravel's turns within N minutes of each
+//!   GET  /squad                            the members of the squad, and which apps hold a store for each
+//!   GET  /squad/{name}                     one of them
+//!   POST /syrinx/{squad}/{name}/sparql     one SPARQL question with SERVICE blocks, joined here
+//!   POST /{app}/{squad}/{name}/sparql      one store, answered as its daemon answers
+//!   GET  /{app}/...                        anything else that reads, passed to that daemon as it came
+//!
+//! The paths under an app's name are the same ones the daemon answers on its
+//! own port (the stack-wide shape, goodlux, 2026-11-20).
 //!
 //! Rules this file holds to:
 //!   - A request names its squaddie in the path. No route works without one,
@@ -35,13 +34,10 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use chrono::{DateTime, Duration, SecondsFormat, Utc};
 use serde::Serialize;
 use serde_json::{json, Map, Value};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::sync::Arc;
-use tokio::sync::Semaphore;
-use tokio::task::JoinSet;
 
 type Shared = Arc<Engines>;
 
@@ -215,31 +211,6 @@ fn query_text(headers: &HeaderMap, body: &str) -> Result<String, Response> {
     Ok(q)
 }
 
-async fn sparql_one(
-    State(engines): State<Shared>,
-    Extension(caller): Extension<Caller>,
-    Path((id, engine)): Path<(String, String)>,
-    headers: HeaderMap,
-    body: String,
-) -> Response {
-    let Some(engine) = Engine::parse(&engine) else {
-        return err(StatusCode::NOT_FOUND, format!("unknown engine {engine:?}: the engines are git-lex, pan, ravel and horae"));
-    };
-    let query = match query_text(&headers, &body) {
-        Ok(q) => q,
-        Err(r) => return r,
-    };
-    let (dir, squaddie) = match find(&engines, &id).await {
-        Ok(x) => x,
-        Err(r) => return r,
-    };
-    let answer = ask(&engines, &dir, &caller, &squaddie, engine, &query).await;
-    // One shape on every route: at the top level `squaddie` is the full record.
-    // Inside per-engine answers and sources it stays the short id, as a label.
-    let mut body = json!(answer);
-    body["squaddie"] = json!(squaddie);
-    (answer.http_status(), Json(body)).into_response()
-}
 
 /// The stack-wide route (goodlux, 2026-11-20): /{app}/{squad}/{name}/sparql,
 /// the same path a daemon answers on its own port, and the same answer: the
@@ -282,11 +253,49 @@ async fn pass_through(
     }
 }
 
-/// One SPARQL question with SERVICE blocks. See federate.rs.
+/// Everything else under an app's name that reads: GET /pan/..., /ravel/...,
+/// /git-lex/..., /horae/... is handed to that daemon as it came and its
+/// answer handed back as it is, bytes and all (goodlux, 2026-11-20: Syrinx is
+/// the one address). The caller's Authorization header goes with it, so the
+/// daemon judges the caller for itself. Only GET and HEAD: a request that
+/// changes something goes to the daemon's own port.
+async fn forward(State(engines): State<Shared>, req: Request) -> Response {
+    let path = req.uri().path().to_string();
+    let app = path.trim_start_matches('/').split('/').next().unwrap_or("");
+    let Some(engine) = Engine::parse(app) else {
+        return not_found().await;
+    };
+    let method = req.method().clone();
+    if method != axum::http::Method::GET && method != axum::http::Method::HEAD {
+        return err(
+            StatusCode::METHOD_NOT_ALLOWED,
+            format!("Syrinx passes on requests that read (GET) and SPARQL queries (POST .../sparql). {method} {path} changes something, so send it to {} itself at {}", engine.daemon(), engines.base(engine)),
+        );
+    }
+    let path_and_query = req.uri().path_and_query().map(|p| p.as_str().to_string()).unwrap_or(path);
+    match engines.forward(engine, method, &path_and_query, req.headers()).await {
+        Ok(resp) => {
+            let mut out = Response::builder().status(resp.status().as_u16());
+            for name in ["content-type", "content-length", "content-range", "accept-ranges", "etag", "last-modified", "cache-control", "www-authenticate"] {
+                if let Some(v) = resp.headers().get(name) {
+                    out = out.header(name, v.as_bytes());
+                }
+            }
+            out.body(axum::body::Body::from_stream(resp.bytes_stream())).unwrap_or_else(|e| err(StatusCode::BAD_GATEWAY, format!("{} answered in a way that could not be passed on: {e}", engine.daemon())))
+        }
+        Err(EngineError::Down(m)) => err(StatusCode::SERVICE_UNAVAILABLE, m),
+        Err(EngineError::NoStore(m) | EngineError::BadQuery(m) | EngineError::Failed(m)) => err(StatusCode::BAD_GATEWAY, m),
+    }
+}
+
+/// One SPARQL question with SERVICE blocks, joined by Syrinx. See
+/// federate.rs. It sits on the stack-wide path with Syrinx as the app:
+/// /syrinx/{squad}/{name}/sparql. The squaddie named is the one whose stores
+/// a short SERVICE name (SERVICE <https://repolex.ai/ontology/pan/>) means.
 async fn sparql_federated(
     State(engines): State<Shared>,
     Extension(caller): Extension<Caller>,
-    Path(id): Path<String>,
+    Path((squad, id)): Path<(String, String)>,
     headers: HeaderMap,
     body: String,
 ) -> Response {
@@ -298,6 +307,9 @@ async fn sparql_federated(
         Ok(x) => x,
         Err(r) => return r,
     };
+    if squaddie.squad.as_deref() != Some(squad.as_str()) {
+        return err(StatusCode::NOT_FOUND, format!("{id} is not in a squad called {squad}. GET /squad lists each squaddie with its squad"));
+    }
     let (status, body) = run_federated(&engines, &caller, dir, &squaddie, query).await;
     // A standard SPARQL client asks for the standard results document and
     // gets exactly that, with nothing wrapped round it (SPARQL 1.1 Protocol).
@@ -338,37 +350,6 @@ async fn run_federated(engines: &Shared, caller: &Caller, dir: Directory, squadd
     }
 }
 
-async fn query_many(
-    State(engines): State<Shared>,
-    Extension(caller): Extension<Caller>,
-    Path(id): Path<String>,
-    Json(body): Json<Value>,
-) -> Response {
-    let Some(queries) = body.get("queries").and_then(Value::as_object).filter(|m| !m.is_empty()) else {
-        return err(
-            StatusCode::BAD_REQUEST,
-            "the body needs \"queries\": an object with one SPARQL text per engine, for example {\"queries\": {\"ravel\": \"SELECT ...\", \"pan\": \"SELECT ...\"}}",
-        );
-    };
-    let mut wanted: BTreeMap<Engine, String> = BTreeMap::new();
-    for (name, q) in queries {
-        match (Engine::parse(name), q.as_str()) {
-            (Some(e), Some(q)) if !q.trim().is_empty() => {
-                wanted.insert(e, q.to_string());
-            }
-            (None, _) => return err(StatusCode::BAD_REQUEST, format!("unknown engine {name:?}: the engines are git-lex, pan and ravel")),
-            _ => return err(StatusCode::BAD_REQUEST, format!("the query for {name} must be SPARQL text")),
-        }
-    }
-    let (dir, squaddie) = match find(&engines, &id).await {
-        Ok(x) => x,
-        Err(r) => return r,
-    };
-    // One question per engine, so no daemon gets two at once: ask them all
-    // together and wait for the slowest, not for the sum.
-    let answers = futures_util::future::join_all(wanted.iter().map(|(engine, q)| ask(&engines, &dir, &caller, &squaddie, *engine, q))).await;
-    Json(json!({ "caller": caller.json(), "squaddie": squaddie, "answers": answers })).into_response()
-}
 
 // ---------------------------------------------------------------------------
 // turns-near-images: the first question that needs two engines.
@@ -388,31 +369,8 @@ async fn query_many(
 // window is computed here from Pan's text and sent to ravel in UTC.
 // ---------------------------------------------------------------------------
 
-/// "The N images most recently asked for", written the plain way from
-/// Pan's ontology. Nothing here is shaped around how fast Pan answers; a
-/// slow answer is Pan's to fix.
-fn pan_newest_images(limit: u32) -> String {
-    format!(
-        "PREFIX pan: <https://repolex.ai/ontology/pan/> \
-SELECT ?image ?requested WHERE {{ ?image a pan:Image ; pan:renderRequestDate ?requested }} \
-ORDER BY DESC(?requested) LIMIT {limit}"
-    )
-}
 
-const MAX_TURNS_PER_IMAGE: usize = 200;
 
-fn ravel_window(lo: DateTime<Utc>, hi: DateTime<Utc>, text_chars: u32) -> String {
-    let f = |d: DateTime<Utc>| d.to_rfc3339_opts(SecondsFormat::Secs, true);
-    format!(
-        "PREFIX r: <https://repolex.ai/ontology/ravel/> PREFIX xsd: <http://www.w3.org/2001/XMLSchema#> \
-SELECT DISTINCT ?turn ?ts ?role (SUBSTR(?text, 1, {text_chars}) AS ?start) WHERE {{ \
-GRAPH ?g {{ ?turn r:timestamp ?ts ; r:role ?role . OPTIONAL {{ ?turn r:text ?text }} }} \
-FILTER(?ts >= \"{}\"^^xsd:dateTime && ?ts <= \"{}\"^^xsd:dateTime) }} ORDER BY ?ts LIMIT {}",
-        f(lo),
-        f(hi),
-        MAX_TURNS_PER_IMAGE + 1
-    )
-}
 
 fn bindings(result: &Option<Value>) -> Vec<Map<String, Value>> {
     result
@@ -423,146 +381,8 @@ fn bindings(result: &Option<Value>) -> Vec<Map<String, Value>> {
         .unwrap_or_default()
 }
 
-fn cell(row: &Map<String, Value>, var: &str) -> Option<String> {
-    row.get(var).and_then(|c| c.get("value")).and_then(Value::as_str).map(str::to_string)
-}
 
-fn param<T: std::str::FromStr>(q: &HashMap<String, String>, name: &str, default: T, ok: impl Fn(&T) -> bool, rule: &str) -> Result<T, Response> {
-    match q.get(name) {
-        None => Ok(default),
-        Some(raw) => raw
-            .parse::<T>()
-            .ok()
-            .filter(|v| ok(v))
-            .ok_or_else(|| err(StatusCode::BAD_REQUEST, format!("{name}={raw:?} is not valid: {rule}"))),
-    }
-}
 
-async fn turns_near_images(
-    State(engines): State<Shared>,
-    Extension(caller): Extension<Caller>,
-    Path(id): Path<String>,
-    Query(q): Query<HashMap<String, String>>,
-) -> Response {
-    let parsed = (|| {
-        Ok::<_, Response>((
-            param(&q, "minutes", 5i64, |v| (1..=1440).contains(v), "a whole number of minutes from 1 to 1440")?,
-            param(&q, "images", 20u32, |v| (1..=200).contains(v), "how many of the newest images to look at, from 1 to 200")?,
-            param(&q, "text_chars", 120u32, |v| *v <= 2000, "how many characters of each turn to return, from 0 to 2000")?,
-        ))
-    })();
-    let (minutes, images, text_chars) = match parsed {
-        Ok(p) => p,
-        Err(r) => return r,
-    };
-    let (dir, squaddie) = match find(&engines, &id).await {
-        Ok(x) => x,
-        Err(r) => return r,
-    };
-    let dir = Arc::new(dir);
-
-    let pan = ask(&engines, &dir, &caller, &squaddie, Engine::Pan, &pan_newest_images(images)).await;
-    let image_rows = bindings(&pan.result);
-
-    // One ravel question per distinct image time (images often arrive in
-    // batches that share one), at most eight in flight.
-    let mut times: Vec<Option<String>> = Vec::new();
-    for row in &image_rows {
-        let created = cell(row, "requested");
-        if !times.contains(&created) {
-            times.push(created);
-        }
-    }
-    let gate = Arc::new(Semaphore::new(8));
-    let mut jobs: JoinSet<(usize, Option<Answer>, Option<String>)> = JoinSet::new();
-    for (i, created) in times.iter().cloned().enumerate() {
-        let (engines, dir, squaddie, caller, gate) = (engines.clone(), dir.clone(), squaddie.clone(), caller.clone(), gate.clone());
-        jobs.spawn(async move {
-            let when = match created.as_deref().map(DateTime::parse_from_rfc3339) {
-                Some(Ok(d)) => d.with_timezone(&Utc),
-                _ => return (i, None, Some(format!("Pan's renderRequestDate {created:?} is not a date with a UTC offset, so no window could be computed"))),
-            };
-            let span = Duration::minutes(minutes);
-            let _permit = gate.acquire().await;
-            let a = ask(&engines, &dir, &caller, &squaddie, Engine::Ravel, &ravel_window(when - span, when + span, text_chars)).await;
-            (i, Some(a), None)
-        });
-    }
-    let mut per_time: Vec<(Option<Answer>, Option<String>)> = times.iter().map(|_| (None, None)).collect();
-    while let Some(done) = jobs.join_next().await {
-        match done {
-            Ok((i, a, problem)) => per_time[i] = (a, problem),
-            Err(e) => tracing::error!("a ravel lookup task failed: {e}"),
-        }
-    }
-    let per_image: Vec<(Option<Answer>, Option<String>)> = image_rows
-        .iter()
-        .map(|row| {
-            let created = cell(row, "requested");
-            times.iter().position(|t| *t == created).map(|i| per_time[i].clone()).unwrap_or((None, None))
-        })
-        .collect();
-
-    // ravel's status for the whole request: the first failure, if any.
-    let mut ravel_status = json!({
-        "squaddie": squaddie.shown(), "engine": Engine::Ravel, "status": "ok", "error": null
-    });
-    if image_rows.is_empty() && !squaddie.stores.contains_key(&Engine::Ravel) {
-        ravel_status = ask(&engines, &dir, &caller, &squaddie, Engine::Ravel, "ASK {}").await.summary();
-    }
-
-    let mut out_images = Vec::new();
-    for (row, (answer, problem)) in image_rows.iter().zip(per_image) {
-        let mut image = json!({
-            "squaddie": squaddie.shown(),
-            "engine": Engine::Pan,
-            "image": cell(row, "image"),
-            "render_requested": cell(row, "requested"),
-        });
-        match answer {
-            Some(a) if a.status == "ok" => {
-                let rows = bindings(&a.result);
-                let more = rows.len() > MAX_TURNS_PER_IMAGE;
-                let turns: Vec<Value> = rows
-                    .iter()
-                    .take(MAX_TURNS_PER_IMAGE)
-                    .map(|t| {
-                        json!({
-                            "squaddie": a.squaddie, "engine": Engine::Ravel,
-                            "turn": cell(t, "turn"), "timestamp": cell(t, "ts"),
-                            "role": cell(t, "role"), "text": cell(t, "start"),
-                        })
-                    })
-                    .collect();
-                image["turn_count"] = json!(turns.len());
-                image["more_turns_not_shown"] = json!(more);
-                image["turns"] = json!(turns);
-            }
-            Some(a) => {
-                image["turns"] = Value::Null;
-                if ravel_status["status"] == "ok" {
-                    ravel_status = a.summary();
-                }
-            }
-            None => {
-                image["turns"] = Value::Null;
-                image["problem"] = json!(problem);
-            }
-        }
-        out_images.push(image);
-    }
-
-    Json(json!({
-        "question": "turns-near-images",
-        "caller": caller.json(),
-        "squaddie": squaddie,
-        "minutes": minutes,
-        "note": "render_requested is pan:renderRequestDate. Images that do not carry it are not listed",
-        "sources": [pan.summary(), ravel_status],
-        "images": out_images,
-    }))
-    .into_response()
-}
 
 /// The routes below, described in OpenAPI 3.1 so any standard client or
 /// viewer can read them. Hand-written in `openapi.json`; a test holds it to
@@ -573,80 +393,26 @@ async fn openapi() -> Response {
     ([(axum::http::header::CONTENT_TYPE, "application/json")], OPENAPI).into_response()
 }
 
-// ---------------------------------------------------------------------------
-// /me: the caller's own stores. The squaddie is the one the token proved, so
-// the request names no id at all. Each route is the /squad/{name} route of
-// the same name, with the id taken from the caller.
-// ---------------------------------------------------------------------------
 
-/// The caller's own id, or the 401 that asks for a token (RFC 6750: a
-/// request with no credentials gets the bare challenge).
-fn me(caller: &Caller) -> Result<String, Response> {
-    caller.squaddie.clone().ok_or_else(|| {
-        let mut r = err(
-            StatusCode::UNAUTHORIZED,
-            "/me means the caller's own stores, and this request did not say who is calling. Send \"Authorization: Bearer <token>\" (the token `git lex identity token` prints), or name the squaddie: /squad/{name}/...",
-        );
-        r.headers_mut().insert("www-authenticate", axum::http::HeaderValue::from_static("Bearer"));
-        r
-    })
-}
 
-async fn me_sparql_one(s: State<Shared>, Extension(caller): Extension<Caller>, Path(engine): Path<String>, headers: HeaderMap, body: String) -> Response {
-    match me(&caller) {
-        Ok(id) => sparql_one(s, Extension(caller), Path((id, engine)), headers, body).await,
-        Err(r) => r,
-    }
-}
 
-async fn me_sparql_federated(s: State<Shared>, Extension(caller): Extension<Caller>, headers: HeaderMap, body: String) -> Response {
-    match me(&caller) {
-        Ok(id) => sparql_federated(s, Extension(caller), Path(id), headers, body).await,
-        Err(r) => r,
-    }
-}
 
-async fn me_query_many(s: State<Shared>, Extension(caller): Extension<Caller>, body: Json<Value>) -> Response {
-    match me(&caller) {
-        Ok(id) => query_many(s, Extension(caller), Path(id), body).await,
-        Err(r) => r,
-    }
-}
 
-async fn me_turns_near_images(s: State<Shared>, Extension(caller): Extension<Caller>, q: Query<HashMap<String, String>>) -> Response {
-    match me(&caller) {
-        Ok(id) => turns_near_images(s, Extension(caller), Path(id), q).await,
-        Err(r) => r,
-    }
-}
 
-async fn needs_squaddie() -> Response {
-    err(
-        StatusCode::BAD_REQUEST,
-        "this request names no squaddie, and Syrinx has no default squaddie. Ask about your own stores with /me/query or /me/sparql and a token, or put a squaddie's name in the path: /squad/{name}/query. GET /squad lists them",
-    )
-}
 
 async fn not_found() -> Response {
-    err(StatusCode::NOT_FOUND, "no such route. GET /health, GET /openapi.json, GET /whoami, the same four question routes under /me, GET /squad, GET /squad/{name}, POST /squad/{name}/{engine}/sparql, POST /squad/{name}/query, POST /squad/{name}/sparql, GET /squad/{name}/turns-near-images, and POST /{app}/{squad}/{name}/sparql, the same path each daemon answers on its own port")
+    err(StatusCode::NOT_FOUND, "no such route. GET /health, GET /openapi.json, GET /whoami, GET /squad, GET /squad/{name}; POST /syrinx/{squad}/{name}/sparql for a query joined across stores; and anything under /git-lex/, /pan/, /ravel/ or /horae/ that reads, on the same path that daemon answers on its own port, such as POST /pan/{squad}/{name}/sparql")
 }
 
 /// Every route that answers a question, with its method. The OpenAPI
 /// description must list exactly these.
-const ROUTES: [(&str, &str); 15] = [
+const ROUTES: [(&str, &str); 8] = [
     ("get", "/health"),
     ("get", "/openapi.json"),
     ("get", "/whoami"),
     ("get", "/squad"),
     ("get", "/squad/{name}"),
-    ("post", "/squad/{name}/query"),
-    ("post", "/squad/{name}/sparql"),
-    ("get", "/squad/{name}/turns-near-images"),
-    ("post", "/squad/{name}/{engine}/sparql"),
-    ("post", "/me/query"),
-    ("post", "/me/sparql"),
-    ("get", "/me/turns-near-images"),
-    ("post", "/me/{engine}/sparql"),
+    ("post", "/syrinx/{squad}/{name}/sparql"),
     ("post", "/{app}/{squad}/{name}/sparql"),
     ("get", "/{app}/{squad}/{name}/sparql"),
 ];
@@ -682,18 +448,9 @@ pub fn router(engines: Engines, identity: Identity) -> Router {
         .route(ROUTES[2].1, get(whoami))
         .route(ROUTES[3].1, get(squad))
         .route(ROUTES[4].1, get(squaddie))
-        .route(ROUTES[5].1, post(query_many))
-        .route(ROUTES[6].1, post(sparql_federated))
-        .route(ROUTES[7].1, get(turns_near_images))
-        .route(ROUTES[8].1, post(sparql_one))
-        .route(ROUTES[9].1, post(me_query_many))
-        .route(ROUTES[10].1, post(me_sparql_federated))
-        .route(ROUTES[11].1, get(me_turns_near_images))
-        .route(ROUTES[12].1, post(me_sparql_one))
-        .route(ROUTES[13].1, post(pass_through).get(pass_through))
-        .route("/query", post(needs_squaddie).get(needs_squaddie))
-        .route("/sparql", post(needs_squaddie).get(needs_squaddie))
-        .fallback(not_found)
+        .route(ROUTES[5].1, post(sparql_federated))
+        .route(ROUTES[6].1, post(pass_through).get(pass_through))
+        .fallback(forward)
         .with_state(Arc::new(engines))
         .layer(middleware::from_fn(gate))
         .layer(Extension(Arc::new(identity)))
@@ -751,11 +508,4 @@ mod tests {
         assert_eq!(described, routed);
     }
 
-    #[test]
-    fn the_window_is_sent_to_ravel_in_utc() {
-        let d = DateTime::parse_from_rfc3339("2026-11-06T07:23:16-08:00").unwrap().with_timezone(&Utc);
-        let q = ravel_window(d - Duration::minutes(5), d + Duration::minutes(5), 70);
-        assert!(q.contains("\"2026-11-06T15:18:16Z\"^^xsd:dateTime"), "{q}");
-        assert!(q.contains("\"2026-11-06T15:28:16Z\"^^xsd:dateTime"), "{q}");
-    }
 }

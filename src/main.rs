@@ -192,18 +192,6 @@ fn term(v: &serde_json::Value) -> String {
     }
 }
 
-/// Where a request goes and who it is about. `Err` has been printed.
-fn whose(squaddie: &Option<String>, token: &Option<String>) -> Option<String> {
-    match (squaddie, token) {
-        (Some(a), _) => Some(format!("squad/{a}")),
-        (None, Some(_)) => Some("me".to_string()),
-        (None, None) => {
-            eprintln!("syrinx: no squaddie was named and no token was found, so there is nobody to ask about. Name the squaddie first, or run this where `git lex identity token` works, or set SYRINX_TOKEN.");
-            None
-        }
-    }
-}
-
 async fn sparql(args: Vec<String>, engine: Option<String>, json: bool, syrinx: &str, timeout: u64) -> anyhow::Result<bool> {
     let (squaddie, mut question) = match args.as_slice() {
         [q] => (None, q.clone()),
@@ -217,13 +205,39 @@ async fn sparql(args: Vec<String>, engine: Option<String>, json: bool, syrinx: &
         question = std::io::read_to_string(std::io::stdin())?;
     }
     let token = token();
-    let Some(whose) = whose(&squaddie, &token) else { return Ok(false) };
     let base = syrinx.trim_end_matches('/');
-    let url = match &engine {
-        Some(e) => format!("{base}/{whose}/{e}/sparql"),
-        None => format!("{base}/{whose}/sparql"),
-    };
     let client = reqwest::Client::builder().timeout(Duration::from_secs(timeout)).build()?;
+    let with_token = |r: reqwest::RequestBuilder| match &token {
+        Some(t) => r.header("authorization", format!("Bearer {t}")),
+        None => r,
+    };
+    // Whose stores: the one named, or the caller the token proves. Syrinx
+    // says which squad they are in, and the two names make the path.
+    let lookup = match (&squaddie, &token) {
+        (Some(name), _) => format!("{base}/squad/{name}"),
+        (None, Some(_)) => format!("{base}/whoami"),
+        (None, None) => {
+            eprintln!("syrinx: no squaddie was named and no token was found, so there is nobody to ask about. Name the squaddie first, or run this where `git lex identity token` works, or set SYRINX_TOKEN.");
+            return Ok(false);
+        }
+    };
+    let who: serde_json::Value = match with_token(client.get(&lookup)).send().await {
+        Ok(r) => r.json().await.unwrap_or(serde_json::Value::Null),
+        Err(e) => {
+            eprintln!("syrinx: no answer from {lookup}: {e}. Is Syrinx running? (syrinx serve)");
+            return Ok(false);
+        }
+    };
+    let (Some(name), Some(squad)) = (who["squaddie"]["name"].as_str(), who["squaddie"]["squad"].as_str()) else {
+        eprintln!("syrinx: {}", who["error"].as_str().unwrap_or("Syrinx does not list that squaddie in a squad. `syrinx squad` shows who it knows"));
+        return Ok(false);
+    };
+    // One store, as written: the stack-wide path, answered as the daemon
+    // answers. Otherwise the query is joined across stores by Syrinx.
+    let url = match &engine {
+        Some(e) => format!("{base}/{e}/{squad}/{name}/sparql"),
+        None => format!("{base}/syrinx/{squad}/{name}/sparql"),
+    };
     let mut req = client.post(&url).header("content-type", "application/sparql-query").body(question);
     if let Some(t) = &token {
         req = req.header("authorization", format!("Bearer {t}"));
@@ -245,15 +259,12 @@ async fn sparql(args: Vec<String>, engine: Option<String>, json: bool, syrinx: &
             None => c["squaddie"].as_str().unwrap_or("?").to_string(),
         },
     };
-    let about = body["squaddie"]["name"].as_str().unwrap_or("?");
-    eprintln!("syrinx: caller {caller}; squaddie {about}");
+    eprintln!("syrinx: caller {caller}; squaddie {name} of {squad}");
     for s in body["sources"].as_array().into_iter().flatten() {
-        eprintln!("syrinx:   {} {}: {}, {} rows, {} ms", s["engine"].as_str().unwrap_or("?"), s["store"].as_str().unwrap_or("?"), s["status"].as_str().unwrap_or("?"), s["rows"], s["ms"]);
+        eprintln!("syrinx:   {} {}: {}, {} rows, {} ms", s["engine"].as_str().unwrap_or("?"), s["squaddie"].as_str().unwrap_or("?"), s["status"].as_str().unwrap_or("?"), s["rows"], s["ms"]);
     }
-    if let Some(e) = body["engine"].as_str() {
-        eprintln!("syrinx:   {e} {}: {}", body["store"].as_str().unwrap_or("?"), body["status"].as_str().unwrap_or("?"));
-    }
-    let result = &body["result"];
+    // A single store answers with the results document itself.
+    let result = if engine.is_some() && body.get("error").is_none() { &body } else { &body["result"] };
     if result.is_null() {
         eprintln!("syrinx: not answered ({code}): {}", body["error"].as_str().unwrap_or("no reason given"));
         return Ok(false);

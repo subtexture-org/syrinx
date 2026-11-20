@@ -2,12 +2,12 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Syrinx",
-    "version": "0.17.1",
+    "version": "0.18.0",
     "license": {
       "name": "Apache-2.0",
       "identifier": "Apache-2.0"
     },
-    "description": "One address for the Subtexture stack. Read-only. Asks gitlexd, pand, raveld and horaed about one squaddie and returns the answers, each labelled with the squaddie, the engine and the store it came from. Keeps no data. Every request names its squaddie in the path; there is no default squaddie. A squaddie may prove who it is with `Authorization: Bearer <token>`, the token `git lex identity token` prints. With no header the request is answered and `caller` is null. A token that fails the check is refused with 401."
+    "description": "One address for the Subtexture stack. Asks gitlexd, pand, raveld and horaed. The paths under an app's name (`/pan/...`, `/ravel/...`, `/git-lex/...`, `/horae/...`) are the same ones that daemon answers on its own port: a SPARQL query (`POST /{app}/{squad}/{name}/sparql`) and anything that reads (`GET`) are passed to the daemon and its answer passed back as it is. Requests that change something are not passed on. `POST /syrinx/{squad}/{name}/sparql` is Syrinx's own: one query with SERVICE blocks, joined across stores. A squaddie is named by squad and user name, never by a first-commit id. A squaddie may prove who it is with `Authorization: Bearer <token>`, the token `git lex identity token` prints; the header is passed on to each daemon."
   },
   "servers": [
     {
@@ -202,595 +202,6 @@
         }
       }
     },
-    "/squad/{name}/{engine}/sparql": {
-      "post": {
-        "operationId": "sparqlOneStore",
-        "summary": "One SPARQL question to one of the squaddie's stores",
-        "description": "The query is sent to that engine as written. Each engine has its own named graphs and vocabulary: ravel needs `GRAPH ?g { ... }`; git-lex current facts are in `GRAPH <https://repolex.ai/git-lex/NamedGraph/now>`.",
-        "parameters": [
-          {
-            "name": "name",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            },
-            "description": "The squaddie's user name, such as `m4xx`. GET /squad lists them. A first-commit id is not accepted."
-          },
-          {
-            "name": "engine",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "enum": [
-                "git-lex",
-                "pan",
-                "ravel",
-                "horae"
-              ]
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/sparql-query": {
-              "schema": {
-                "type": "string"
-              }
-            },
-            "text/plain": {
-              "schema": {
-                "type": "string"
-              }
-            },
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "required": [
-                  "query"
-                ],
-                "properties": {
-                  "query": {
-                    "type": "string"
-                  }
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "`status` is `ok`.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/StoreAnswer"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "`bad_query`: the engine rejected the SPARQL. Or a squaddie id error.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/StoreAnswer"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "`denied`. Not enforced yet.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/StoreAnswer"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "`no_store`: that engine has no store for this squaddie. Or no such squaddie.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/StoreAnswer"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "The id matches more than one squaddie.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "502": {
-            "description": "`error`: the engine failed some other way.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/StoreAnswer"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "`engine_down`: that daemon did not answer.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/StoreAnswer"
-                }
-              }
-            }
-          },
-          "401": {
-            "$ref": "#/components/responses/BadToken"
-          }
-        }
-      }
-    },
-    "/squad/{name}/query": {
-      "post": {
-        "operationId": "sparqlPerEngine",
-        "summary": "One SPARQL question per engine, answered together",
-        "parameters": [
-          {
-            "name": "name",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            },
-            "description": "The squaddie's user name, such as `m4xx`. GET /squad lists them. A first-commit id is not accepted."
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "required": [
-                  "queries"
-                ],
-                "properties": {
-                  "queries": {
-                    "type": "object",
-                    "properties": {
-                      "git-lex": {
-                        "type": "string"
-                      },
-                      "pan": {
-                        "type": "string"
-                      },
-                      "ravel": {
-                        "type": "string"
-                      }
-                    },
-                    "additionalProperties": false
-                  }
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "200 whenever the squaddie is known; read each answer's `status`.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "squaddie": {
-                      "$ref": "#/components/schemas/Squaddie"
-                    },
-                    "answers": {
-                      "type": "array",
-                      "items": {
-                        "$ref": "#/components/schemas/Answer"
-                      }
-                    },
-                    "caller": {
-                      "$ref": "#/components/schemas/Caller"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "The name is not a name.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "No daemon lists that squaddie.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "The id matches more than one squaddie.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "The squaddie was not found and a daemon was down, so it cannot be ruled out.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401": {
-            "$ref": "#/components/responses/BadToken"
-          }
-        }
-      }
-    },
-    "/squad/{name}/sparql": {
-      "post": {
-        "operationId": "sparqlFederated",
-        "summary": "One SPARQL question with SERVICE blocks, one block per engine, joined by Syrinx (trial)",
-        "description": "SPARQL 1.1 Federated Query. The service names are the engines' ontology namespaces: `<https://repolex.ai/ontology/git-lex/>`, `<https://repolex.ai/ontology/pan/>`, `<https://repolex.ai/ontology/ravel/>`, `<https://repolex.ai/ontology/horae/>`. Each block goes to that engine's store for the squaddie in the path. Rows found in one block are not passed into the next, so bound every block yourself.",
-        "externalDocs": {
-          "url": "https://www.w3.org/TR/sparql11-federated-query/"
-        },
-        "parameters": [
-          {
-            "name": "name",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            },
-            "description": "The squaddie's user name, such as `m4xx`. GET /squad lists them. A first-commit id is not accepted."
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/sparql-query": {
-              "schema": {
-                "type": "string"
-              }
-            },
-            "text/plain": {
-              "schema": {
-                "type": "string"
-              }
-            },
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "required": [
-                  "query"
-                ],
-                "properties": {
-                  "query": {
-                    "type": "string"
-                  }
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "The joined result, and one `sources` entry per block that was sent.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "squaddie": {
-                      "$ref": "#/components/schemas/Squaddie"
-                    },
-                    "status": {
-                      "type": "string"
-                    },
-                    "result": {
-                      "type": "object",
-                      "description": "W3C SPARQL 1.1 Query Results JSON.",
-                      "externalDocs": {
-                        "url": "https://www.w3.org/TR/sparql11-results-json/"
-                      }
-                    },
-                    "error": {
-                      "type": [
-                        "string",
-                        "null"
-                      ]
-                    },
-                    "sources": {
-                      "type": "array",
-                      "items": {
-                        "allOf": [
-                          {
-                            "$ref": "#/components/schemas/Answer"
-                          },
-                          {
-                            "type": "object",
-                            "properties": {
-                              "rows": {
-                                "type": "integer"
-                              },
-                              "ms": {
-                                "type": "integer"
-                              },
-                              "reused": {
-                                "type": "integer"
-                              },
-                              "sent": {
-                                "type": "string",
-                                "description": "The exact text sent to the engine."
-                              }
-                            }
-                          }
-                        ]
-                      }
-                    },
-                    "caller": {
-                      "$ref": "#/components/schemas/Caller"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "The text is not a SPARQL query, or a squaddie id error.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "No daemon lists that squaddie.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "The id matches more than one squaddie.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "The squaddie was not found and a daemon was down, so it cannot be ruled out.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401": {
-            "$ref": "#/components/responses/BadToken"
-          }
-        }
-      }
-    },
-    "/squad/{name}/turns-near-images": {
-      "get": {
-        "operationId": "turnsNearImages",
-        "summary": "Pan's most recently requested images, each with ravel's conversation turns from within N minutes",
-        "description": "The moment is the image's `pan:renderRequestDate`. An image that does not carry that field is not listed, and no other date stands in for it.",
-        "parameters": [
-          {
-            "name": "name",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            },
-            "description": "The squaddie's user name, such as `m4xx`. GET /squad lists them. A first-commit id is not accepted."
-          },
-          {
-            "name": "minutes",
-            "in": "query",
-            "schema": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 1440,
-              "default": 5
-            }
-          },
-          {
-            "name": "images",
-            "in": "query",
-            "schema": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 200,
-              "default": 20
-            }
-          },
-          {
-            "name": "text_chars",
-            "in": "query",
-            "schema": {
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 2000,
-              "default": 120
-            },
-            "description": "How much of each turn's text to return."
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The images and their turns.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "squaddie": {
-                      "$ref": "#/components/schemas/Squaddie"
-                    },
-                    "note": {
-                      "type": "string"
-                    },
-                    "sources": {
-                      "type": "array",
-                      "items": {
-                        "$ref": "#/components/schemas/Answer"
-                      }
-                    },
-                    "images": {
-                      "type": "array",
-                      "items": {
-                        "type": "object",
-                        "properties": {
-                          "image": {
-                            "type": "string"
-                          },
-                          "render_requested": {
-                            "type": "string"
-                          },
-                          "turn_count": {
-                            "type": [
-                              "integer",
-                              "null"
-                            ]
-                          },
-                          "turns": {
-                            "type": "array",
-                            "items": {
-                              "type": "object",
-                              "properties": {
-                                "squaddie": {
-                                  "type": "string"
-                                },
-                                "engine": {
-                                  "type": "string"
-                                },
-                                "turn": {
-                                  "type": "string"
-                                },
-                                "timestamp": {
-                                  "type": "string"
-                                },
-                                "role": {
-                                  "type": "string"
-                                },
-                                "text": {
-                                  "type": "string"
-                                }
-                              }
-                            }
-                          },
-                          "more_turns_not_shown": {
-                            "type": "integer"
-                          },
-                          "squaddie": {
-                            "type": "string"
-                          },
-                          "engine": {
-                            "type": "string"
-                          }
-                        }
-                      }
-                    },
-                    "minutes": {
-                      "type": "integer"
-                    },
-                    "question": {
-                      "type": "string"
-                    },
-                    "caller": {
-                      "$ref": "#/components/schemas/Caller"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "The name is not a name.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "No daemon lists that squaddie.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "The id matches more than one squaddie.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "The squaddie was not found and a daemon was down, so it cannot be ruled out.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401": {
-            "$ref": "#/components/responses/BadToken"
-          }
-        }
-      }
-    },
     "/openapi.json": {
       "get": {
         "operationId": "openapi",
@@ -842,576 +253,6 @@
             "$ref": "#/components/responses/BadToken"
           }
         }
-      }
-    },
-    "/me/query": {
-      "post": {
-        "operationId": "mySparqlPerEngine",
-        "summary": "For the caller's own stores: One SPARQL question per engine, answered together",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "required": [
-                  "queries"
-                ],
-                "properties": {
-                  "queries": {
-                    "type": "object",
-                    "properties": {
-                      "git-lex": {
-                        "type": "string"
-                      },
-                      "pan": {
-                        "type": "string"
-                      },
-                      "ravel": {
-                        "type": "string"
-                      }
-                    },
-                    "additionalProperties": false
-                  }
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "200 whenever the squaddie is known; read each answer's `status`.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "squaddie": {
-                      "$ref": "#/components/schemas/Squaddie"
-                    },
-                    "answers": {
-                      "type": "array",
-                      "items": {
-                        "$ref": "#/components/schemas/Answer"
-                      }
-                    },
-                    "caller": {
-                      "$ref": "#/components/schemas/Caller"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "The name is not a name.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "No daemon lists that squaddie.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "The id matches more than one squaddie.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "The squaddie was not found and a daemon was down, so it cannot be ruled out.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401": {
-            "$ref": "#/components/responses/NeedsToken"
-          }
-        },
-        "description": "The squaddie is the caller, proved by the token; the path names no id. Otherwise the same as `/squad/{name}/query`.",
-        "security": [
-          {
-            "squaddieToken": []
-          }
-        ]
-      }
-    },
-    "/me/sparql": {
-      "post": {
-        "operationId": "mySparqlFederated",
-        "summary": "For the caller's own stores: One SPARQL question with SERVICE blocks, one block per engine, joined by Syrinx (trial)",
-        "description": "The squaddie is the caller, proved by the token; the path names no id. Otherwise the same as `/squad/{name}/sparql`. SPARQL 1.1 Federated Query. The service names are the engines' ontology namespaces: `<https://repolex.ai/ontology/git-lex/>`, `<https://repolex.ai/ontology/pan/>`, `<https://repolex.ai/ontology/ravel/>`, `<https://repolex.ai/ontology/horae/>`. Each block goes to that engine's store for the squaddie in the path. Rows found in one block are not passed into the next, so bound every block yourself.",
-        "externalDocs": {
-          "url": "https://www.w3.org/TR/sparql11-federated-query/"
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/sparql-query": {
-              "schema": {
-                "type": "string"
-              }
-            },
-            "text/plain": {
-              "schema": {
-                "type": "string"
-              }
-            },
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "required": [
-                  "query"
-                ],
-                "properties": {
-                  "query": {
-                    "type": "string"
-                  }
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "The joined result, and one `sources` entry per block that was sent.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "squaddie": {
-                      "$ref": "#/components/schemas/Squaddie"
-                    },
-                    "status": {
-                      "type": "string"
-                    },
-                    "result": {
-                      "type": "object",
-                      "description": "W3C SPARQL 1.1 Query Results JSON.",
-                      "externalDocs": {
-                        "url": "https://www.w3.org/TR/sparql11-results-json/"
-                      }
-                    },
-                    "error": {
-                      "type": [
-                        "string",
-                        "null"
-                      ]
-                    },
-                    "sources": {
-                      "type": "array",
-                      "items": {
-                        "allOf": [
-                          {
-                            "$ref": "#/components/schemas/Answer"
-                          },
-                          {
-                            "type": "object",
-                            "properties": {
-                              "rows": {
-                                "type": "integer"
-                              },
-                              "ms": {
-                                "type": "integer"
-                              },
-                              "reused": {
-                                "type": "integer"
-                              },
-                              "sent": {
-                                "type": "string",
-                                "description": "The exact text sent to the engine."
-                              }
-                            }
-                          }
-                        ]
-                      }
-                    },
-                    "caller": {
-                      "$ref": "#/components/schemas/Caller"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "The text is not a SPARQL query, or a squaddie id error.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "No daemon lists that squaddie.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "The id matches more than one squaddie.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "The squaddie was not found and a daemon was down, so it cannot be ruled out.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401": {
-            "$ref": "#/components/responses/NeedsToken"
-          }
-        },
-        "security": [
-          {
-            "squaddieToken": []
-          }
-        ]
-      }
-    },
-    "/me/turns-near-images": {
-      "get": {
-        "operationId": "myTurnsNearImages",
-        "summary": "For the caller's own stores: Pan's most recently requested images, each with ravel's conversation turns from within N minutes",
-        "description": "The squaddie is the caller, proved by the token; the path names no id. Otherwise the same as `/squad/{name}/turns-near-images`. The moment is the image's `pan:renderRequestDate`. An image that does not carry that field is not listed, and no other date stands in for it.",
-        "parameters": [
-          {
-            "name": "minutes",
-            "in": "query",
-            "schema": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 1440,
-              "default": 5
-            }
-          },
-          {
-            "name": "images",
-            "in": "query",
-            "schema": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 200,
-              "default": 20
-            }
-          },
-          {
-            "name": "text_chars",
-            "in": "query",
-            "schema": {
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 2000,
-              "default": 120
-            },
-            "description": "How much of each turn's text to return."
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The images and their turns.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "squaddie": {
-                      "$ref": "#/components/schemas/Squaddie"
-                    },
-                    "note": {
-                      "type": "string"
-                    },
-                    "sources": {
-                      "type": "array",
-                      "items": {
-                        "$ref": "#/components/schemas/Answer"
-                      }
-                    },
-                    "images": {
-                      "type": "array",
-                      "items": {
-                        "type": "object",
-                        "properties": {
-                          "image": {
-                            "type": "string"
-                          },
-                          "render_requested": {
-                            "type": "string"
-                          },
-                          "turn_count": {
-                            "type": [
-                              "integer",
-                              "null"
-                            ]
-                          },
-                          "turns": {
-                            "type": "array",
-                            "items": {
-                              "type": "object",
-                              "properties": {
-                                "squaddie": {
-                                  "type": "string"
-                                },
-                                "engine": {
-                                  "type": "string"
-                                },
-                                "turn": {
-                                  "type": "string"
-                                },
-                                "timestamp": {
-                                  "type": "string"
-                                },
-                                "role": {
-                                  "type": "string"
-                                },
-                                "text": {
-                                  "type": "string"
-                                }
-                              }
-                            }
-                          },
-                          "more_turns_not_shown": {
-                            "type": "integer"
-                          },
-                          "squaddie": {
-                            "type": "string"
-                          },
-                          "engine": {
-                            "type": "string"
-                          }
-                        }
-                      }
-                    },
-                    "minutes": {
-                      "type": "integer"
-                    },
-                    "question": {
-                      "type": "string"
-                    },
-                    "caller": {
-                      "$ref": "#/components/schemas/Caller"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "The name is not a name.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "No daemon lists that squaddie.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "The id matches more than one squaddie.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "The squaddie was not found and a daemon was down, so it cannot be ruled out.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401": {
-            "$ref": "#/components/responses/NeedsToken"
-          }
-        },
-        "security": [
-          {
-            "squaddieToken": []
-          }
-        ]
-      }
-    },
-    "/me/{engine}/sparql": {
-      "post": {
-        "operationId": "mySparqlOneStore",
-        "summary": "For the caller's own stores: One SPARQL question to one of the squaddie's stores",
-        "description": "The squaddie is the caller, proved by the token; the path names no id. Otherwise the same as `/squad/{name}/{engine}/sparql`. The query is sent to that engine as written. Each engine has its own named graphs and vocabulary: ravel needs `GRAPH ?g { ... }`; git-lex current facts are in `GRAPH <https://repolex.ai/git-lex/NamedGraph/now>`.",
-        "parameters": [
-          {
-            "name": "engine",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "enum": [
-                "git-lex",
-                "pan",
-                "ravel",
-                "horae"
-              ]
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/sparql-query": {
-              "schema": {
-                "type": "string"
-              }
-            },
-            "text/plain": {
-              "schema": {
-                "type": "string"
-              }
-            },
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "required": [
-                  "query"
-                ],
-                "properties": {
-                  "query": {
-                    "type": "string"
-                  }
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "`status` is `ok`.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/StoreAnswer"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "`bad_query`: the engine rejected the SPARQL. Or a squaddie id error.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/StoreAnswer"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "`denied`. Not enforced yet.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/StoreAnswer"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "`no_store`: that engine has no store for this squaddie. Or no such squaddie.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/StoreAnswer"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "The id matches more than one squaddie.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "502": {
-            "description": "`error`: the engine failed some other way.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/StoreAnswer"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "`engine_down`: that daemon did not answer.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/StoreAnswer"
-                }
-              }
-            }
-          },
-          "401": {
-            "$ref": "#/components/responses/NeedsToken"
-          }
-        },
-        "security": [
-          {
-            "squaddieToken": []
-          }
-        ]
       }
     },
     "/{app}/{squad}/{name}/sparql": {
@@ -1552,6 +393,171 @@
           },
           "503": {
             "description": "The daemon did not answer."
+          }
+        }
+      }
+    },
+    "/syrinx/{squad}/{name}/sparql": {
+      "post": {
+        "operationId": "sparqlFederated",
+        "summary": "One SPARQL question with SERVICE blocks, one block per engine, joined by Syrinx (trial)",
+        "description": "Syrinx's own query, on the stack-wide path with Syrinx as the app. SPARQL 1.1 Federated Query. The service names are the engines' ontology namespaces: `<https://repolex.ai/ontology/git-lex/>`, `<https://repolex.ai/ontology/pan/>`, `<https://repolex.ai/ontology/ravel/>`, `<https://repolex.ai/ontology/horae/>`. Each block goes to that engine's store for the squaddie in the path. Rows found in one block are not passed into the next, so bound every block yourself.",
+        "externalDocs": {
+          "url": "https://www.w3.org/TR/sparql11-federated-query/"
+        },
+        "parameters": [
+          {
+            "name": "squad",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The squad's name on record, such as `7r1pl3f0rc3`."
+          },
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The squaddie's user name, such as `m4xx`. GET /squad lists them. A first-commit id is not accepted."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/sparql-query": {
+              "schema": {
+                "type": "string"
+              }
+            },
+            "text/plain": {
+              "schema": {
+                "type": "string"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "query"
+                ],
+                "properties": {
+                  "query": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The joined result, and one `sources` entry per block that was sent.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "squaddie": {
+                      "$ref": "#/components/schemas/Squaddie"
+                    },
+                    "status": {
+                      "type": "string"
+                    },
+                    "result": {
+                      "type": "object",
+                      "description": "W3C SPARQL 1.1 Query Results JSON.",
+                      "externalDocs": {
+                        "url": "https://www.w3.org/TR/sparql11-results-json/"
+                      }
+                    },
+                    "error": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "sources": {
+                      "type": "array",
+                      "items": {
+                        "allOf": [
+                          {
+                            "$ref": "#/components/schemas/Answer"
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "rows": {
+                                "type": "integer"
+                              },
+                              "ms": {
+                                "type": "integer"
+                              },
+                              "reused": {
+                                "type": "integer"
+                              },
+                              "sent": {
+                                "type": "string",
+                                "description": "The exact text sent to the engine."
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    },
+                    "caller": {
+                      "$ref": "#/components/schemas/Caller"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The text is not a SPARQL query, or a squaddie id error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No daemon lists that squaddie.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The id matches more than one squaddie.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The squaddie was not found and a daemon was down, so it cannot be ruled out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/BadToken"
           }
         }
       }

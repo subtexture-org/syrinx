@@ -103,24 +103,11 @@ Syrinx checks the grant against the grantor's listed key, checks that the
 grant is still on the machine's list (`grants.json`, beside the key list,
 read on every request, so `git lex identity revoke` takes effect at once),
 and checks the token against the key the grant names. The answer's `caller`
-then says both who the request is for and which service sent it. `/me` is
-the one the service acts for.
+then says both who the request is for and which service sent it.
 
 A grant also carries scope words (`syrinx:read`, `pan:read`, ...). Syrinx
 reads them and does not enforce them yet; the words are still under review.
 Nobody is refused for scope, and nobody is refused for who they are.
-
-With a token, a squaddie does not need to name itself. `/me` is the squaddie
-the token proved:
-
-```bash
-curl -X POST localhost:7405/me/sparql \
-  -H "Authorization: Bearer $(git lex identity token)" \
-  -H 'content-type: application/sparql-query' --data-binary @query.rq
-```
-
-In that query `SERVICE pan:` is the caller's own Pan store. `/me` with no
-token is `401`. `/squad/{name}/...` still names any squaddie's stores explicitly.
 
 Nothing else in a request says who is calling: not the name in the path, not a
 field in the body. The name in the path says whose store is being asked about.
@@ -140,7 +127,7 @@ more than 24 hours; and it is addressed to `subtexture`.
 ## Names
 
 A squaddie is known by its user name, as it stands in addresses: `m4xx`, in
-`/squad/m4xx/...`. That is the only way to name one. The id of the first
+`/pan/7r1pl3f0rc3/m4xx/...`. That is the only way to name one. The id of the first
 commit in its repository is used inside Syrinx to line the daemons' lists up,
 and is never accepted in a request, never shown in an answer and never put in
 an address (goodlux, 2026-11-20).
@@ -161,84 +148,48 @@ entry in `sources`, as `note`.
 
 ## Routes
 
+Every path under an app's name is the path that app's daemon answers on its
+own port. The shape is the same across the stack:
+
+```
+/{app}/{squad}/{name}/...        /pan/7r1pl3f0rc3/s3lk13/sparql
+```
+
+`{app}` is `git-lex`, `pan`, `ravel` or `horae`. `{squad}` and `{name}` are the
+names on record. So a client needs one port, 7405, and can still go straight
+to a daemon with the same path.
+
 | Method | Route | What it does |
 |---|---|---|
-| `GET` | `/health` | Syrinx's version, and whether each daemon answers |
-| `GET` | `/openapi.json` | These routes described in OpenAPI 3.1, for any standard client or viewer (Swagger UI, Redoc, code generators) |
-| `GET` | `/whoami` | Who the caller is, as Syrinx sees it, and the stores listed for them |
-| | `/me/...` | The question routes below (`/me/{engine}/sparql`, `/me/query`, `/me/sparql`, `/me/turns-near-images`) for the caller's own stores. Needs a token |
-| `GET` | `/squad` | The members of the squad, and which engines hold a store for each. Nothing else is listed here |
+| `GET` | `/health` | Syrinx's version, whether each daemon answers, the graph descriptions held, and what the access check has seen |
+| `GET` | `/openapi.json` | These routes described in OpenAPI 3.1 |
+| `GET` | `/whoami` | Who the caller is, as Syrinx sees it |
+| `GET` | `/squad` | The members of the squad, and which apps hold a store for each. Nothing else is listed here |
 | `GET` | `/squad/{name}` | One squaddie |
-| `POST` | `/squad/{name}/{engine}/sparql` | One SPARQL question to one store. `{engine}` is `git-lex`, `pan`, `ravel` or `horae` |
-| `POST` | `/squad/{name}/query` | One SPARQL question per engine, answered together |
-| `POST` | `/squad/{name}/sparql` | One SPARQL question with `SERVICE` blocks, one block per engine, joined by Syrinx (trial) |
-| `POST`, `GET` | `/{app}/{squad}/{name}/sparql` | One store on the stack-wide path, such as `/pan/7r1pl3f0rc3/s3lk13/sparql`: the same path the daemon answers on its own port, and the same answer |
-| `GET` | `/squad/{name}/turns-near-images` | Pan's newest images, each with ravel's conversation turns from within N minutes |
+| `POST`, `GET` | `/{app}/{squad}/{name}/sparql` | One SPARQL query to one store, answered as the daemon answers: the standard results document, or n-triples for a `CONSTRUCT` |
+| `GET` | `/{app}/...` | Anything else that reads (`/pan/stores`, `/pan/7r1pl3f0rc3/s3lk13/media`, `/ravel/7r1pl3f0rc3/m4xx/stats`), passed to the daemon as it came and its answer passed back as it is |
+| `POST` | `/syrinx/{squad}/{name}/sparql` | Syrinx's own: one SPARQL query with `SERVICE` blocks, joined across stores |
 
-### One question to one store
+A request that changes something (any other `POST`, `PUT`, `DELETE`) is not
+passed on. Send it to the daemon's own port.
 
-The body is the SPARQL text, or JSON `{"query": "..."}`.
+### One query to one store
 
 ```bash
-curl -X POST localhost:7405/squad/m4xx/ravel/sparql \
-  --data 'SELECT (COUNT(*) AS ?n) WHERE { GRAPH ?g { ?s ?p ?o } }'
+curl -X POST localhost:7405/ravel/7r1pl3f0rc3/m4xx/sparql \
+  -H 'content-type: application/sparql-query' \
+  --data 'SELECT (COUNT(*) AS ?n) WHERE { ?s ?p ?o }'
 ```
 
 ```json
-{
-  "caller": null,
-  "squaddie": { "name": "m4xx", "squad": "7r1pl3f0rc3", "stores": [ ... ], "as_of": { ... } },
-  "engine": "ravel", "status": "ok",
-  "result": { "head": { "vars": ["n"] }, "results": { "bindings": [ ... ] } }
-}
+{ "head": { "vars": ["n"] }, "results": { "bindings": [ ... ] } }
 ```
 
-At the top level of every response `squaddie` is the squaddie's full record and
-`caller` is who asked. Inside per-engine answers and `sources`, `squaddie` is the
-name. `result` is W3C SPARQL results JSON, as the engine
-returned it. `status` is
-one of:
+The same request on raveld's own port (7881) gives the same answer. Each app
+keeps its facts under its own names, so a query written for one app will not
+always run unchanged on another; the shared `subtexture:` names do.
 
-| `status` | Meaning | HTTP code on this route |
-|---|---|---|
-| `ok` | answered | 200 |
-| `no_store` | that engine has no store for this squaddie | 404 |
-| `engine_down` | that daemon did not answer | 503 |
-| `bad_query` | the engine rejected the SPARQL | 400 |
-| `error` | the engine failed some other way | 502 |
-| `denied` | the caller may not read this store (not enforced yet) | 403 |
-
-Every answer also carries `as_of` when the daemon reports how current its
-store is, read just before the question was sent:
-
-| Engine | `as_of` | Meaning |
-|---|---|---|
-| `git-lex` | `synced_to`, `syncing`, `last_error` | the commit the graph was built from, and whether a newer build is running |
-| `ravel` | `last_sync`, `last_error` | when the transcripts were last copied in |
-| `pan` | absent | pand reports nothing; its store is the original |
-
-A document saved after `synced_to`, or a turn spoken after `last_sync`, is
-not in the answer yet.
-
-Each engine keeps its facts in its own named graphs and vocabulary, so a
-question written for one engine will not run unchanged on another.
-
-### One question per engine
-
-```bash
-curl -X POST localhost:7405/squad/m4xx/query -H 'content-type: application/json' -d '{
-  "queries": {
-    "git-lex": "SELECT (COUNT(*) AS ?n) WHERE { ?s ?p ?o }",
-    "ravel":   "SELECT (COUNT(*) AS ?n) WHERE { GRAPH ?g { ?s ?p ?o } }"
-  }
-}'
-```
-
-Returns `{"squaddie": {...}, "answers": [...]}` with one labelled answer per
-engine, in the shape above. This route returns 200 whenever the squaddie is
-known; read each answer's `status`.
-
-### One question across engines, with SERVICE (trial)
+### One query joined across stores
 
 `SERVICE` is the standard SPARQL way to name another store inside one query
 (SPARQL 1.1 Federated Query). Send one query and put each engine's part in
@@ -268,7 +219,7 @@ SELECT ?image ?turn WHERE {
 ```
 
 ```bash
-curl -X POST localhost:7405/squad/w4r3z/sparql \
+curl -X POST localhost:7405/syrinx/7r1pl3f0rc3/w4r3z/sparql \
   -H 'content-type: application/sparql-query' --data-binary @query.rq
 ```
 
@@ -292,7 +243,6 @@ Things to know:
   The evaluator rewrites a query before it sends each block, so `sent` in
   `sources` can read differently from what you wrote; it asks the same
   thing.
-  `/query` asks its engines together the same way.
 - **Bound every block yourself.** Each block is sent as written. Rows found
   in one block are not passed into the next, so an unbounded block fetches
   everything in that store. Put a date `FILTER` or a `LIMIT` inside it.
@@ -318,32 +268,11 @@ Things to know:
 - A query with no `SERVICE` block reads nothing, because Syrinx holds no
   data.
 
-### Turns near images
-
-```bash
-curl 'localhost:7405/squad/w4r3z/turns-near-images?minutes=5&images=20'
-```
-
-The images most recently asked for, each with ravel's conversation turns
-from within `minutes` of that moment. The moment is the image's
-`pan:renderRequestDate`. An image that does not carry that field is not
-listed, and no other date stands in for it.
-
-| Parameter | Default | Range |
-|---|---|---|
-| `minutes` | 5 | 1 to 1440 |
-| `images` | 20 | 1 to 200 |
-| `text_chars` | 120 | 0 to 2000, how much of each turn to return |
-
-Each image carries `render_requested`, `turn_count`, `turns`, and
-`more_turns_not_shown` when there were more than 200. `sources` gives Pan's
-and ravel's status.
-
 ## Errors about the squaddie name
 
 | Code | When |
 |---|---|
-| 400 | the request names no squaddie, or what it gives is not a name |
+| 400 | what the request gives is not a name |
 | 404 | no daemon lists that squaddie |
 | 409 | the name matches more than one store |
 | 503 | the squaddie was not found and a daemon was down, so it cannot be ruled out |

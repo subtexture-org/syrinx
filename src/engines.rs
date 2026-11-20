@@ -225,6 +225,18 @@ impl Engines {
         Ok(out)
     }
 
+    /// Hand a reading request to a daemon as it came. The path is the
+    /// daemon's own; only the headers a read needs go with it.
+    pub async fn forward(&self, e: Engine, method: reqwest::Method, path_and_query: &str, headers: &axum::http::HeaderMap) -> Result<reqwest::Response, EngineError> {
+        let mut req = self.http.request(method, format!("{}{}", self.base(e), path_and_query));
+        for name in ["authorization", "accept", "range", "if-none-match", "if-modified-since"] {
+            if let Some(v) = headers.get(name) {
+                req = req.header(name, v.as_bytes());
+            }
+        }
+        req.send().await.map_err(|err| down(e, &err))
+    }
+
     /// Run one SPARQL question on one store. `store_id` is the id that
     /// daemon listed. Returns W3C SPARQL results JSON for SELECT and ASK;
     /// a CONSTRUCT comes back as `{"ntriples": "..."}`.
