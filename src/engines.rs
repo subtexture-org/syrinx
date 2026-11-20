@@ -129,7 +129,7 @@ impl Engines {
             // The stack-wide shape, /{app}/{squad}/{store}/..., pand first
             // (goodlux, 2026-11-20).
             Engine::Pan => "/pan/stores",
-            Engine::Ravel => "/souls",
+            Engine::Ravel => "/ravel/stores",
             Engine::Horae => "/stores",
         };
         let url = format!("{}{}", self.base(e), path);
@@ -154,10 +154,11 @@ impl Engines {
         };
         let mut out = Vec::new();
         for row in rows {
-            // pand gives no id: a store is its squad ("org") and its name
-            // ("store"), and "org/store" is what goes back in its URL.
+            // pand and raveld give no id: a store is its squad ("org") and
+            // its name ("store"), and "org/store" is what goes back in its
+            // URL. A row with neither is a store nobody can ask; skipped.
             let pan_id = match e {
-                Engine::Pan => match (row.get("org").and_then(Value::as_str), row.get("store").and_then(Value::as_str)) {
+                Engine::Pan | Engine::Ravel => match (row.get("org").and_then(Value::as_str), row.get("store").and_then(Value::as_str)) {
                     (Some(org), Some(store)) => Some(format!("{org}/{store}")),
                     _ => continue,
                 },
@@ -184,7 +185,8 @@ impl Engines {
             let text = |key: &str| row.get(key).and_then(Value::as_str).filter(|v| !v.is_empty()).map(str::to_string);
             let (username, root, squad) = match e {
                 // raveld gives the same three as gitlexd since 0.10.0.
-                Engine::GitLex | Engine::Ravel => (text("username"), text("root"), text("squad")),
+                Engine::GitLex => (text("username"), text("root"), text("squad")),
+                Engine::Ravel => (text("store"), text("root"), text("org")),
                 Engine::Horae => (text("username"), text("base"), None),
                 Engine::Pan => (text("store"), None, text("org")),
             };
@@ -223,7 +225,12 @@ impl Engines {
             // The standard route, the same as pand's (raveld 0.9.12,
             // 2026-11-19). Before that raveld took only a JSON body on a
             // route of its own, and Syrinx carried a special case for it.
-            Engine::Ravel | Engine::Horae => self
+            Engine::Ravel => self
+                .http
+                .post(format!("{base}/ravel/{store_id}/sparql"))
+                .header("content-type", "application/sparql-query")
+                .body(query.to_string()),
+            Engine::Horae => self
                 .http
                 .post(format!("{base}/stores/{store_id}/sparql"))
                 .header("content-type", "application/sparql-query")
