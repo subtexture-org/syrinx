@@ -18,14 +18,29 @@
 //!     the caller for itself. Syrinx never makes a token and never asks a
 //!     daemon as anyone but the caller.
 //!
-//! MAY THEY is not decided here yet. Every read Syrinx makes of a squaddie's
-//! store passes through `allow` first, and `allow` lets everything through
-//! until goodlux says to switch the check on.
+//! MAY THEY is worked out for every read and NOT acted on. Every read Syrinx
+//! makes of a squaddie's store passes through `allow` first. `allow` works out
+//! what the answer would be (`check`), writes it down (`Watch`, shown in
+//! /health), and lets the read through either way. Refusing waits for goodlux
+//! to say so.
+//!
+//! The rule `check` applies. Syrinx reads a store, and cannot know which of
+//! the store's graphs a query will touch, so its question is coarser than a
+//! daemon's: may this caller read ANY graph this store describes? Each graph
+//! is judged by tessera's `check_read` from the description the store itself
+//! gave (owner, visibility, readableBy: see graphs.rs). A store that
+//! describes no graphs is taken as private to its owner. The daemon stays
+//! the judge of each graph.
 
 use crate::directory::Squaddie;
 use crate::engines::Engine;
+use crate::graphs::Gathered;
+use oxrdf::{GraphNameRef, TermRef};
 use serde_json::{json, Value};
+use std::collections::{BTreeMap, VecDeque};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Mutex;
 
 /// The scope word for asking Syrinx anything. Not enforced yet (goodlux,
 /// 2026-11-18): kept so the word has one home when it is.
@@ -48,8 +63,10 @@ pub struct Caller {
     pub authorization: Option<String>,
     /// Everything tessera proved about the caller (address, squad, expiry),
     /// in the form its access checks take.
-    #[allow(dead_code)]
     pub proven: Option<tessera::Caller>,
+    /// The owner of this machine, as recorded beside the key list when the
+    /// request arrived. The machine's owner may read every store on it.
+    pub machine_owner: Option<tessera::Owner>,
 }
 
 impl Caller {
@@ -62,7 +79,100 @@ impl Caller {
     }
 }
 
-pub fn allow(_caller: &Caller, _squaddie: &Squaddie, _engine: Engine) -> Result<(), String> {
+/// What one store says about one of its graphs: owner, visibility, readableBy.
+type Described = (Option<String>, Option<String>, Vec<String>);
+
+/// Would this caller be let read this store? `Err` is the reason not.
+pub fn check(caller: &Caller, squaddie: &Squaddie, engine: Engine, held: &Gathered) -> Result<(), String> {
+    let (proven, machine_owner) = (caller.proven.as_ref(), caller.machine_owner.as_ref());
+    // The store's own squaddie, known by the first commit its token proved.
+    if let (Some(p), Some(g)) = (proven, squaddie.genesis.as_ref()) {
+        if &p.genesis == g {
+            return Ok(());
+        }
+    }
+    // Each engine states these under its own name (git-lex:owner, pan:owner),
+    // so the last word of the name is what is read.
+    let address = crate::graphs::address(squaddie, engine);
+    let mut graphs: BTreeMap<String, Described> = BTreeMap::new();
+    for q in held.dataset.iter() {
+        let GraphNameRef::NamedNode(store) = q.graph_name else { continue };
+        if store.as_str() != address {
+            continue;
+        }
+        let entry = graphs.entry(q.subject.to_string()).or_default();
+        let Some(word) = q.predicate.as_str().strip_prefix("https://repolex.ai/ontology/").and_then(|r| r.rsplit_once('/')).map(|(_, w)| w) else { continue };
+        let value = match q.object {
+            TermRef::NamedNode(n) => n.as_str().to_string(),
+            TermRef::Literal(l) => l.value().to_string(),
+            _ => continue,
+        };
+        match word {
+            "owner" => entry.0 = Some(value),
+            "visibility" => entry.1 = Some(value),
+            "readableBy" => entry.2.push(value),
+            _ => {}
+        }
+    }
+    if graphs.is_empty() {
+        return tessera::check_read(proven, &tessera::GraphAccess::default(), machine_owner)
+            .map_err(|d| format!("{} (Syrinx holds no graph descriptions for this store, so it is taken as private to its owner)", d.reason()));
+    }
+    let mut first = None;
+    for (owner, visibility, readable) in graphs.values() {
+        // A visibility word nobody defined is read as private, never as open.
+        let visibility = tessera::Visibility::parse(visibility.as_deref()).unwrap_or_default();
+        let readable: Vec<&str> = readable.iter().map(String::as_str).collect();
+        match tessera::check_read(proven, &tessera::GraphAccess { owner: owner.as_deref(), visibility, readable_by: &readable }, machine_owner) {
+            Ok(()) => return Ok(()),
+            Err(d) => {
+                first.get_or_insert(d.reason().to_string());
+            }
+        }
+    }
+    Err(format!("none of the {} graphs this store describes may be read by this caller. The first: {}", graphs.len(), first.unwrap_or_default()))
+}
+
+/// The record of what `check` said. Nothing is refused on the strength of it.
+#[derive(Default)]
+pub struct Watch {
+    checked: AtomicU64,
+    would_refuse: AtomicU64,
+    recent: Mutex<VecDeque<Value>>,
+}
+
+impl Watch {
+    const KEPT: usize = 20;
+
+    fn note(&self, caller: &Caller, squaddie: &Squaddie, engine: Engine, verdict: &Result<(), String>) {
+        self.checked.fetch_add(1, Ordering::Relaxed);
+        let Err(why) = verdict else { return };
+        self.would_refuse.fetch_add(1, Ordering::Relaxed);
+        tracing::info!("access (not enforced): would refuse {:?} reading {} {}: {why}", caller.squaddie, squaddie.id, engine.name());
+        let at = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+        let mut recent = self.recent.lock().unwrap();
+        if recent.len() == Self::KEPT {
+            recent.pop_front();
+        }
+        recent.push_back(json!({ "at": at, "caller": caller.json(), "squaddie": squaddie.id, "engine": engine, "why": why }));
+    }
+
+    /// For /health.
+    pub fn status(&self) -> Value {
+        json!({
+            "enforced": false,
+            "note": "every read is checked and none is refused. would_refuse counts the reads that would be refused if the check were switched on",
+            "checked": self.checked.load(Ordering::Relaxed),
+            "would_refuse": self.would_refuse.load(Ordering::Relaxed),
+            "recent_would_refuse": *self.recent.lock().unwrap(),
+        })
+    }
+}
+
+/// Every read passes through here. Works out the answer, writes it down, and
+/// lets the read through: refusing is not switched on (goodlux decides when).
+pub fn allow(watch: &Watch, caller: &Caller, squaddie: &Squaddie, engine: Engine, held: &Gathered) -> Result<(), String> {
+    watch.note(caller, squaddie, engine, &check(caller, squaddie, engine, held));
     Ok(())
 }
 
@@ -95,6 +205,7 @@ impl Identity {
                 actor: p.actor.clone(),
                 scope: p.scope.clone(),
                 authorization: authorization.map(str::to_string),
+                machine_owner: self.keys.owner().ok().flatten(),
                 proven: Some(p),
             }),
         }
@@ -134,5 +245,86 @@ mod tests {
         let through = Caller { squaddie: Some("b5f0".into()), actor: Some("subtexture-ui".into()), ..Default::default() };
         assert_eq!(me.json(), json!({ "squaddie": "b5f0", "actor": null }));
         assert_eq!(through.json(), json!({ "squaddie": "b5f0", "actor": "subtexture-ui" }));
+    }
+
+    fn proven(user: &str, genesis: &str) -> Caller {
+        let p = tessera::Caller {
+            subject: format!("https://repolex.ai/7r1pl3f0rc3/{user}/soul/Soul/{user}"),
+            genesis: genesis.into(),
+            username: Some(user.into()),
+            squad: Some("7r1pl3f0rc3".into()),
+            actor: None,
+            scope: None,
+            expires: 0,
+        };
+        Caller { squaddie: Some(genesis.into()), proven: Some(p), ..Default::default() }
+    }
+
+    fn store(visibility: &str, readable_by: Option<&str>) -> (Squaddie, Gathered) {
+        use oxrdf::{GraphName, Literal, NamedNode, Quad};
+        let s = Squaddie {
+            id: "b5f080".into(),
+            genesis: Some("b5f080aa".into()),
+            name: None,
+            username: Some("m4xx".into()),
+            roots: [(Engine::GitLex, "https://repolex.ai/7r1pl3f0rc3/m4xx/".to_string())].into(),
+            stores: Default::default(),
+            as_of: Default::default(),
+        };
+        let n = |x: &str| NamedNode::new(x).unwrap();
+        let (g, at) = (n("https://repolex.ai/7r1pl3f0rc3/m4xx/pan/NamedGraph/pan"), GraphName::NamedNode(n("https://repolex.ai/7r1pl3f0rc3/m4xx/pan/")));
+        let mut held = Gathered::default();
+        held.dataset.insert(&Quad::new(g.clone(), n("https://repolex.ai/ontology/pan/owner"), n("https://repolex.ai/7r1pl3f0rc3/m4xx/soul/Soul/m4xx"), at.clone()));
+        held.dataset.insert(&Quad::new(g.clone(), n("https://repolex.ai/ontology/pan/visibility"), Literal::new_simple_literal(visibility), at.clone()));
+        if let Some(r) = readable_by {
+            held.dataset.insert(&Quad::new(g, n("https://repolex.ai/ontology/pan/readableBy"), n(r), at));
+        }
+        (s, held)
+    }
+
+    #[test]
+    fn a_private_store_would_be_read_by_its_owner_and_nobody_else() {
+        let (s, held) = store("private", None);
+        assert!(check(&proven("m4xx", "b5f080aa"), &s, Engine::Pan, &held).is_ok());
+        // Known by the graph's stated owner too, not only by the first commit.
+        assert!(check(&proven("m4xx", "another"), &s, Engine::Pan, &held).is_ok());
+        assert!(check(&proven("w4r3z", "495d8c"), &s, Engine::Pan, &held).unwrap_err().contains("not permitted"));
+        assert!(check(&Caller::default(), &s, Engine::Pan, &held).unwrap_err().contains("Bearer"));
+    }
+
+    #[test]
+    fn a_store_shared_with_the_squad_would_be_read_by_a_squaddie() {
+        let (s, held) = store("shared", Some("https://repolex.ai/7r1pl3f0rc3"));
+        assert!(check(&proven("w4r3z", "495d8c"), &s, Engine::Pan, &held).is_ok());
+        assert!(check(&Caller::default(), &s, Engine::Pan, &held).is_err());
+        let (s, held) = store("public", None);
+        assert!(check(&Caller::default(), &s, Engine::Pan, &held).is_ok());
+    }
+
+    #[test]
+    fn the_machine_owner_would_read_every_store() {
+        let (s, held) = store("private", None);
+        let mut person = proven("goodlux", "feed");
+        person.machine_owner = Some(tessera::Owner { owner: "someone".into(), genesis: "feed".into(), since: 0 });
+        assert!(check(&person, &s, Engine::Pan, &held).is_ok());
+    }
+
+    #[test]
+    fn a_store_with_no_descriptions_held_is_taken_as_private_to_its_owner() {
+        let (s, held) = store("public", None);
+        // Held for pan only: the same squaddie's ravel store describes nothing.
+        assert!(check(&proven("m4xx", "b5f080aa"), &s, Engine::Ravel, &held).is_ok());
+        assert!(check(&proven("w4r3z", "495d8c"), &s, Engine::Ravel, &held).unwrap_err().contains("no graph descriptions"));
+    }
+
+    #[test]
+    fn a_would_be_refusal_is_written_down_and_the_read_goes_ahead() {
+        let (s, held) = store("private", None);
+        let watch = Watch::default();
+        assert!(allow(&watch, &proven("w4r3z", "495d8c"), &s, Engine::Pan, &held).is_ok());
+        assert!(allow(&watch, &proven("m4xx", "b5f080aa"), &s, Engine::Pan, &held).is_ok());
+        let st = watch.status();
+        assert_eq!((st["checked"].as_u64(), st["would_refuse"].as_u64()), (Some(2), Some(1)));
+        assert_eq!(st["recent_would_refuse"][0]["squaddie"], "b5f080");
     }
 }

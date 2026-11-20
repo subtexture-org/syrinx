@@ -85,6 +85,8 @@ pub struct Engines {
     raveld: String,
     /// What the stores say about their named graphs. See src/graphs.rs.
     pub graphs: std::sync::Arc<crate::graphs::Graphs>,
+    /// What the access check said about each read. See src/access.rs.
+    pub watch: std::sync::Arc<crate::access::Watch>,
 }
 
 impl Engines {
@@ -95,7 +97,7 @@ impl Engines {
             .no_proxy()
             .build()?;
         let trim = |s: &str| s.trim_end_matches('/').to_string();
-        Ok(Self { http, gitlexd: trim(gitlexd), pand: trim(pand), raveld: trim(raveld), graphs: Default::default() })
+        Ok(Self { http, gitlexd: trim(gitlexd), pand: trim(pand), raveld: trim(raveld), graphs: Default::default(), watch: Default::default() })
     }
 
     pub fn base(&self, e: Engine) -> &str {

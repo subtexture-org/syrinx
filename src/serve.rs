@@ -100,7 +100,7 @@ pub(crate) async fn ask(engines: &Engines, dir: &Directory, caller: &Caller, squ
         error: None,
         result: None,
     };
-    if let Err(why) = access::allow(caller, squaddie, engine) {
+    if let Err(why) = access::allow(&engines.watch, caller, squaddie, engine, &engines.graphs.snapshot()) {
         a.status = "denied";
         a.error = Some(why);
         return a;
@@ -164,6 +164,7 @@ async fn health(State(engines): State<Shared>, Extension(identity): Extension<Ar
         "squaddies": dir.listed().len(),
         "engines": dir.engines,
         "graphs": engines.graphs.status(),
+        "access": engines.watch.status(),
     }))
 }
 
