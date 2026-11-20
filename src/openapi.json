@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Syrinx",
-    "version": "0.15.3",
+    "version": "0.16.0",
     "license": {
       "name": "Apache-2.0",
       "identifier": "Apache-2.0"
@@ -122,20 +122,19 @@
         }
       }
     },
-    "/squad/{id}": {
+    "/squad/{name}": {
       "get": {
         "operationId": "getSquaddie",
         "summary": "One squaddie",
         "parameters": [
           {
-            "name": "id",
+            "name": "name",
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string",
-              "pattern": "^[0-9a-f]{6,40}$"
+              "type": "string"
             },
-            "description": "The squaddie's id: the id of the first commit in its repo. The first 6 characters, all 40, or anything between."
+            "description": "The squaddie's user name, such as `m4xx`. GET /squad lists them. A first-commit id is not accepted."
           }
         ],
         "responses": {
@@ -158,7 +157,7 @@
             }
           },
           "400": {
-            "description": "The id is not 6 to 40 hex characters.",
+            "description": "The name is not a name.",
             "content": {
               "application/json": {
                 "schema": {
@@ -203,21 +202,20 @@
         }
       }
     },
-    "/squad/{id}/{engine}/sparql": {
+    "/squad/{name}/{engine}/sparql": {
       "post": {
         "operationId": "sparqlOneStore",
         "summary": "One SPARQL question to one of the squaddie's stores",
         "description": "The query is sent to that engine as written. Each engine has its own named graphs and vocabulary: ravel needs `GRAPH ?g { ... }`; git-lex current facts are in `GRAPH <https://repolex.ai/git-lex/NamedGraph/now>`.",
         "parameters": [
           {
-            "name": "id",
+            "name": "name",
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string",
-              "pattern": "^[0-9a-f]{6,40}$"
+              "type": "string"
             },
-            "description": "The squaddie's id: the id of the first commit in its repo. The first 6 characters, all 40, or anything between."
+            "description": "The squaddie's user name, such as `m4xx`. GET /squad lists them. A first-commit id is not accepted."
           },
           {
             "name": "engine",
@@ -339,20 +337,19 @@
         }
       }
     },
-    "/squad/{id}/query": {
+    "/squad/{name}/query": {
       "post": {
         "operationId": "sparqlPerEngine",
         "summary": "One SPARQL question per engine, answered together",
         "parameters": [
           {
-            "name": "id",
+            "name": "name",
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string",
-              "pattern": "^[0-9a-f]{6,40}$"
+              "type": "string"
             },
-            "description": "The squaddie's id: the id of the first commit in its repo. The first 6 characters, all 40, or anything between."
+            "description": "The squaddie's user name, such as `m4xx`. GET /squad lists them. A first-commit id is not accepted."
           }
         ],
         "requestBody": {
@@ -411,7 +408,7 @@
             }
           },
           "400": {
-            "description": "The id is not 6 to 40 hex characters.",
+            "description": "The name is not a name.",
             "content": {
               "application/json": {
                 "schema": {
@@ -456,7 +453,7 @@
         }
       }
     },
-    "/squad/{id}/sparql": {
+    "/squad/{name}/sparql": {
       "post": {
         "operationId": "sparqlFederated",
         "summary": "One SPARQL question with SERVICE blocks, one block per engine, joined by Syrinx (trial)",
@@ -466,14 +463,13 @@
         },
         "parameters": [
           {
-            "name": "id",
+            "name": "name",
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string",
-              "pattern": "^[0-9a-f]{6,40}$"
+              "type": "string"
             },
-            "description": "The squaddie's id: the id of the first commit in its repo. The first 6 characters, all 40, or anything between."
+            "description": "The squaddie's user name, such as `m4xx`. GET /squad lists them. A first-commit id is not accepted."
           }
         ],
         "requestBody": {
@@ -613,21 +609,20 @@
         }
       }
     },
-    "/squad/{id}/turns-near-images": {
+    "/squad/{name}/turns-near-images": {
       "get": {
         "operationId": "turnsNearImages",
         "summary": "Pan's most recently requested images, each with ravel's conversation turns from within N minutes",
         "description": "The moment is the image's `pan:renderRequestDate`. An image that does not carry that field is not listed, and no other date stands in for it.",
         "parameters": [
           {
-            "name": "id",
+            "name": "name",
             "in": "path",
             "required": true,
             "schema": {
-              "type": "string",
-              "pattern": "^[0-9a-f]{6,40}$"
+              "type": "string"
             },
-            "description": "The squaddie's id: the id of the first commit in its repo. The first 6 characters, all 40, or anything between."
+            "description": "The squaddie's user name, such as `m4xx`. GET /squad lists them. A first-commit id is not accepted."
           },
           {
             "name": "minutes",
@@ -709,9 +704,6 @@
                                 "engine": {
                                   "type": "string"
                                 },
-                                "store": {
-                                  "type": "string"
-                                },
                                 "turn": {
                                   "type": "string"
                                 },
@@ -735,9 +727,6 @@
                           },
                           "engine": {
                             "type": "string"
-                          },
-                          "store": {
-                            "type": "string"
                           }
                         }
                       }
@@ -757,7 +746,7 @@
             }
           },
           "400": {
-            "description": "The id is not 6 to 40 hex characters.",
+            "description": "The name is not a name.",
             "content": {
               "application/json": {
                 "schema": {
@@ -915,7 +904,7 @@
             }
           },
           "400": {
-            "description": "The id is not 6 to 40 hex characters.",
+            "description": "The name is not a name.",
             "content": {
               "application/json": {
                 "schema": {
@@ -958,7 +947,7 @@
             "$ref": "#/components/responses/NeedsToken"
           }
         },
-        "description": "The squaddie is the caller, proved by the token; the path names no id. Otherwise the same as `/squad/{id}/query`.",
+        "description": "The squaddie is the caller, proved by the token; the path names no id. Otherwise the same as `/squad/{name}/query`.",
         "security": [
           {
             "squaddieToken": []
@@ -970,7 +959,7 @@
       "post": {
         "operationId": "mySparqlFederated",
         "summary": "For the caller's own stores: One SPARQL question with SERVICE blocks, one block per engine, joined by Syrinx (trial)",
-        "description": "The squaddie is the caller, proved by the token; the path names no id. Otherwise the same as `/squad/{id}/sparql`. SPARQL 1.1 Federated Query. The service names are the engines' ontology namespaces: `<https://repolex.ai/ontology/git-lex/>`, `<https://repolex.ai/ontology/pan/>`, `<https://repolex.ai/ontology/ravel/>`, `<https://repolex.ai/ontology/horae/>`. Each block goes to that engine's store for the squaddie in the path. Rows found in one block are not passed into the next, so bound every block yourself.",
+        "description": "The squaddie is the caller, proved by the token; the path names no id. Otherwise the same as `/squad/{name}/sparql`. SPARQL 1.1 Federated Query. The service names are the engines' ontology namespaces: `<https://repolex.ai/ontology/git-lex/>`, `<https://repolex.ai/ontology/pan/>`, `<https://repolex.ai/ontology/ravel/>`, `<https://repolex.ai/ontology/horae/>`. Each block goes to that engine's store for the squaddie in the path. Rows found in one block are not passed into the next, so bound every block yourself.",
         "externalDocs": {
           "url": "https://www.w3.org/TR/sparql11-federated-query/"
         },
@@ -1120,7 +1109,7 @@
       "get": {
         "operationId": "myTurnsNearImages",
         "summary": "For the caller's own stores: Pan's most recently requested images, each with ravel's conversation turns from within N minutes",
-        "description": "The squaddie is the caller, proved by the token; the path names no id. Otherwise the same as `/squad/{id}/turns-near-images`. The moment is the image's `pan:renderRequestDate`. An image that does not carry that field is not listed, and no other date stands in for it.",
+        "description": "The squaddie is the caller, proved by the token; the path names no id. Otherwise the same as `/squad/{name}/turns-near-images`. The moment is the image's `pan:renderRequestDate`. An image that does not carry that field is not listed, and no other date stands in for it.",
         "parameters": [
           {
             "name": "minutes",
@@ -1202,9 +1191,6 @@
                                 "engine": {
                                   "type": "string"
                                 },
-                                "store": {
-                                  "type": "string"
-                                },
                                 "turn": {
                                   "type": "string"
                                 },
@@ -1228,9 +1214,6 @@
                           },
                           "engine": {
                             "type": "string"
-                          },
-                          "store": {
-                            "type": "string"
                           }
                         }
                       }
@@ -1250,7 +1233,7 @@
             }
           },
           "400": {
-            "description": "The id is not 6 to 40 hex characters.",
+            "description": "The name is not a name.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1304,7 +1287,7 @@
       "post": {
         "operationId": "mySparqlOneStore",
         "summary": "For the caller's own stores: One SPARQL question to one of the squaddie's stores",
-        "description": "The squaddie is the caller, proved by the token; the path names no id. Otherwise the same as `/squad/{id}/{engine}/sparql`. The query is sent to that engine as written. Each engine has its own named graphs and vocabulary: ravel needs `GRAPH ?g { ... }`; git-lex current facts are in `GRAPH <https://repolex.ai/git-lex/NamedGraph/now>`.",
+        "description": "The squaddie is the caller, proved by the token; the path names no id. Otherwise the same as `/squad/{name}/{engine}/sparql`. The query is sent to that engine as written. Each engine has its own named graphs and vocabulary: ravel needs `GRAPH ?g { ... }`; git-lex current facts are in `GRAPH <https://repolex.ai/git-lex/NamedGraph/now>`.",
         "parameters": [
           {
             "name": "engine",
@@ -1444,43 +1427,40 @@
       },
       "Squaddie": {
         "type": "object",
-        "description": "One squaddie and the store each engine holds for it.",
+        "description": "One squaddie, and which engines hold a store for it. Known by name: no first-commit id is shown.",
         "properties": {
-          "id": {
-            "type": "string",
-            "description": "First 6 characters of `genesis`."
-          },
-          "genesis": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "The id of the first commit in the squaddie's repo."
-          },
           "name": {
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "description": "The user name, such as `m4xx`. This is what goes in `/squad/{name}/...`."
           },
-          "username": {
+          "squad": {
             "type": [
               "string",
               "null"
             ],
-            "description": "The squaddie's name as it stands in addresses, such as `m4xx`. Accepted in place of an id on every `/squad/{id}` route."
+            "description": "The squad it belongs to. Null for a store that belongs to no squad."
+          },
+          "folder": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The folder on this machine that holds its repository."
           },
           "roots": {
             "type": "object",
-            "description": "Engine name to where every address in that store starts, for the engines whose daemon says. A caller's short addresses are read against the git-lex root.",
+            "description": "Engine name to the address every name in that store starts with, such as `https://repolex.ai/7r1pl3f0rc3/m4xx/`.",
             "additionalProperties": {
               "type": "string"
             }
           },
           "stores": {
-            "type": "object",
-            "description": "Engine name to that engine's store id.",
-            "additionalProperties": {
+            "type": "array",
+            "description": "The engines that hold a store for it.",
+            "items": {
               "type": "string"
             }
           },
@@ -1513,12 +1493,6 @@
               "pan",
               "ravel",
               "horae"
-            ]
-          },
-          "store": {
-            "type": [
-              "string",
-              "null"
             ]
           },
           "status": {

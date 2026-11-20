@@ -50,8 +50,8 @@ pub const SCOPE: &str = "syrinx:read";
 /// Who is asking.
 #[derive(Clone, Debug, Default)]
 pub struct Caller {
-    /// Who the request is for: the full id of the squaddie or person a token
-    /// proved. None: unidentified.
+    /// Who the request is for: the user name of the squaddie or person a
+    /// token proved. None: unidentified.
     pub squaddie: Option<String>,
     /// The service acting for them, when the token was a service's. None:
     /// they are acting for themselves.
@@ -148,13 +148,13 @@ impl Watch {
         self.checked.fetch_add(1, Ordering::Relaxed);
         let Err(why) = verdict else { return };
         self.would_refuse.fetch_add(1, Ordering::Relaxed);
-        tracing::info!("access (not enforced): would refuse {:?} reading {} {}: {why}", caller.squaddie, squaddie.id, engine.name());
+        tracing::info!("access (not enforced): would refuse {:?} reading {} {}: {why}", caller.squaddie, squaddie.shown(), engine.name());
         let at = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
         let mut recent = self.recent.lock().unwrap();
         if recent.len() == Self::KEPT {
             recent.pop_front();
         }
-        recent.push_back(json!({ "at": at, "caller": caller.json(), "squaddie": squaddie.id, "engine": engine, "why": why }));
+        recent.push_back(json!({ "at": at, "caller": caller.json(), "squaddie": squaddie.shown(), "engine": engine, "why": why }));
     }
 
     /// For /health.
@@ -201,7 +201,7 @@ impl Identity {
         match self.keys.identify(authorization, now).map_err(|e| e.0)? {
             None => Ok(Caller::default()),
             Some(p) => Ok(Caller {
-                squaddie: Some(p.genesis.clone()),
+                squaddie: Some(p.username.clone().unwrap_or_else(|| p.subject.clone())),
                 actor: p.actor.clone(),
                 scope: p.scope.clone(),
                 authorization: authorization.map(str::to_string),
@@ -241,10 +241,10 @@ mod tests {
 
     #[test]
     fn an_answer_names_its_caller_by_squaddie_and_actor() {
-        let me = Caller { squaddie: Some("b5f0".into()), ..Default::default() };
-        let through = Caller { squaddie: Some("b5f0".into()), actor: Some("subtexture-ui".into()), ..Default::default() };
-        assert_eq!(me.json(), json!({ "squaddie": "b5f0", "actor": null }));
-        assert_eq!(through.json(), json!({ "squaddie": "b5f0", "actor": "subtexture-ui" }));
+        let me = Caller { squaddie: Some("m4xx".into()), ..Default::default() };
+        let through = Caller { squaddie: Some("m4xx".into()), actor: Some("subtexture-ui".into()), ..Default::default() };
+        assert_eq!(me.json(), json!({ "squaddie": "m4xx", "actor": null }));
+        assert_eq!(through.json(), json!({ "squaddie": "m4xx", "actor": "subtexture-ui" }));
     }
 
     fn proven(user: &str, genesis: &str) -> Caller {
@@ -257,7 +257,7 @@ mod tests {
             scope: None,
             expires: 0,
         };
-        Caller { squaddie: Some(genesis.into()), proven: Some(p), ..Default::default() }
+        Caller { squaddie: Some(user.into()), proven: Some(p), ..Default::default() }
     }
 
     fn store(visibility: &str, readable_by: Option<&str>) -> (Squaddie, Gathered) {
@@ -325,6 +325,6 @@ mod tests {
         assert!(allow(&watch, &proven("m4xx", "b5f080aa"), &s, Engine::Pan, &held).is_ok());
         let st = watch.status();
         assert_eq!((st["checked"].as_u64(), st["would_refuse"].as_u64()), (Some(2), Some(1)));
-        assert_eq!(st["recent_would_refuse"][0]["squaddie"], "b5f080");
+        assert_eq!(st["recent_would_refuse"][0]["squaddie"], "m4xx");
     }
 }

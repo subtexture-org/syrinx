@@ -15,7 +15,7 @@ one port that answers questions about one squaddie across all four.
   the stores to ask: `GRAPH ?store { ... } SERVICE ?store { ... }`. Started
   with `--graphs-from <ids or names, or all>`; see `syrinx guide`.
 - **One squaddie per request, named in the path.** There is no default squaddie.
-  A missing, malformed, unknown or ambiguous id is an error.
+  A missing, malformed, unknown or ambiguous name is an error.
 - **Every answer is labelled** with the squaddie, the engine and the store it
   came from. Two squaddies' data never share an answer.
 - **Every answer names its caller**, when the caller proved who it is, and
@@ -47,14 +47,14 @@ cargo build --release
 
 ```bash
 syrinx sparql "<sparql>"                 # your own stores (your token is read from `git lex identity token`)
-syrinx sparql m4xx "<sparql>"            # the stores of the one named, by name or id
+syrinx sparql m4xx "<sparql>"            # the stores of the one named, by name
 syrinx sparql --engine ravel "<sparql>"  # one store, as written
 cat query.rq | syrinx sparql -           # the query from standard input
 syrinx guide                             # how to write a query: the stores, their names, worked examples
 ```
 
 With no `--engine`, SPARQL text names its stores itself in `SERVICE` blocks
-(see below). The optional squaddie id comes first, the same order as
+(see below). The optional squaddie name comes first, the same order as
 `pan query` and `ravel query`.
 
 Rows go to standard output, one per line, tab-separated, under a header
@@ -83,9 +83,9 @@ on the machine (`~/.lex/identity/jwks.json`), and re-reads that file when it
 meets a key it does not know.
 
 - **No header:** the request is answered, and `caller` in the answer is `null`.
-- **A valid token:** `caller` is `{"squaddie": "<full id>", "actor": null}`.
+- **A valid token:** `caller` is `{"squaddie": "<name>", "actor": null}`.
 - **A valid service's token** (below): `caller` is
-  `{"squaddie": "<full id of the one it acts for>", "actor": "<service name>"}`.
+  `{"squaddie": "<name of the one it acts for>", "actor": "<service name>"}`.
 - **A token that fails the check:** `401`, with the reason in the body and in
   `WWW-Authenticate`. A broken token is never treated as no token.
 
@@ -120,10 +120,10 @@ curl -X POST localhost:7405/me/sparql \
 ```
 
 In that query `SERVICE pan:` is the caller's own Pan store. `/me` with no
-token is `401`. `/squad/{id}/...` still names any squaddie's stores explicitly.
+token is `401`. `/squad/{name}/...` still names any squaddie's stores explicitly.
 
-Nothing else in a request says who is calling: not the id in the path, not a
-field in the body. The id in the path says whose store is being asked about.
+Nothing else in a request says who is calling: not the name in the path, not a
+field in the body. The name in the path says whose store is being asked about.
 
 Syrinx refuses nobody for who they are yet: any identified caller, and
 any unidentified one, may ask about any squaddie's stores. It identifies
@@ -137,18 +137,13 @@ verifies with that key; the token's subject is exactly the address the key list 
 address is `https://repolex.ai/soul/Soul/` then the squaddie's id); the token is not dated in the future, has not expired, and lasts no
 more than 24 hours; and it is addressed to `subtexture`.
 
-## Squaddie ids
+## Names
 
-A squaddie's id is the id of the first commit in its repo. Syrinx accepts the
-first 6 characters, the full 40, or anything between, and checks whatever it
-is given against what the daemons list.
-
-
-### Names and short addresses
-
-A squaddie's name, as it stands in addresses (`m4xx`), is accepted wherever an
-id is: `/squad/m4xx/...`. A name always has a letter from g to z, so it is
-never read as an id. `/squad` and `/whoami` give it as `username`.
+A squaddie is known by its user name, as it stands in addresses: `m4xx`, in
+`/squad/m4xx/...`. That is the only way to name one. The id of the first
+commit in its repository is used inside Syrinx to line the daemons' lists up,
+and is never accepted in a request, never shown in an answer and never put in
+an address (goodlux, 2026-11-20).
 
 Each squaddie also has `roots`: for every engine whose daemon says, where the
 addresses in that store start (`https://repolex.ai/7r1pl3f0rc3/m4xx/`). Only
@@ -173,33 +168,33 @@ entry in `sources`, as `note`.
 | `GET` | `/whoami` | Who the caller is, as Syrinx sees it, and the stores listed for them |
 | | `/me/...` | The question routes below (`/me/{engine}/sparql`, `/me/query`, `/me/sparql`, `/me/turns-near-images`) for the caller's own stores. Needs a token |
 | `GET` | `/squad` | The members of the squad, and which engines hold a store for each. Nothing else is listed here |
-| `GET` | `/squad/{id}` | One squaddie |
-| `POST` | `/squad/{id}/{engine}/sparql` | One SPARQL question to one store. `{engine}` is `git-lex`, `pan`, `ravel` or `horae` |
-| `POST` | `/squad/{id}/query` | One SPARQL question per engine, answered together |
-| `POST` | `/squad/{id}/sparql` | One SPARQL question with `SERVICE` blocks, one block per engine, joined by Syrinx (trial) |
-| `GET` | `/squad/{id}/turns-near-images` | Pan's newest images, each with ravel's conversation turns from within N minutes |
+| `GET` | `/squad/{name}` | One squaddie |
+| `POST` | `/squad/{name}/{engine}/sparql` | One SPARQL question to one store. `{engine}` is `git-lex`, `pan`, `ravel` or `horae` |
+| `POST` | `/squad/{name}/query` | One SPARQL question per engine, answered together |
+| `POST` | `/squad/{name}/sparql` | One SPARQL question with `SERVICE` blocks, one block per engine, joined by Syrinx (trial) |
+| `GET` | `/squad/{name}/turns-near-images` | Pan's newest images, each with ravel's conversation turns from within N minutes |
 
 ### One question to one store
 
 The body is the SPARQL text, or JSON `{"query": "..."}`.
 
 ```bash
-curl -X POST localhost:7405/squad/b5f080/ravel/sparql \
+curl -X POST localhost:7405/squad/m4xx/ravel/sparql \
   --data 'SELECT (COUNT(*) AS ?n) WHERE { GRAPH ?g { ?s ?p ?o } }'
 ```
 
 ```json
 {
   "caller": null,
-  "squaddie": { "id": "b5f080", "name": "m4xx", "genesis": "b5f080a1...", "stores": { ... }, "as_of": { ... } },
-  "engine": "ravel", "store": "b5f080", "status": "ok",
+  "squaddie": { "name": "m4xx", "squad": "7r1pl3f0rc3", "stores": [ ... ], "as_of": { ... } },
+  "engine": "ravel", "status": "ok",
   "result": { "head": { "vars": ["n"] }, "results": { "bindings": [ ... ] } }
 }
 ```
 
 At the top level of every response `squaddie` is the squaddie's full record and
 `caller` is who asked. Inside per-engine answers and `sources`, `squaddie` is the
-short id, as a label. `result` is W3C SPARQL results JSON, as the engine
+name. `result` is W3C SPARQL results JSON, as the engine
 returned it. `status` is
 one of:
 
@@ -230,7 +225,7 @@ question written for one engine will not run unchanged on another.
 ### One question per engine
 
 ```bash
-curl -X POST localhost:7405/squad/b5f080/query -H 'content-type: application/json' -d '{
+curl -X POST localhost:7405/squad/m4xx/query -H 'content-type: application/json' -d '{
   "queries": {
     "git-lex": "SELECT (COUNT(*) AS ?n) WHERE { ?s ?p ?o }",
     "ravel":   "SELECT (COUNT(*) AS ?n) WHERE { GRAPH ?g { ?s ?p ?o } }"
@@ -272,7 +267,7 @@ SELECT ?image ?turn WHERE {
 ```
 
 ```bash
-curl -X POST localhost:7405/squad/495d8c/sparql \
+curl -X POST localhost:7405/squad/w4r3z/sparql \
   -H 'content-type: application/sparql-query' --data-binary @query.rq
 ```
 
@@ -325,7 +320,7 @@ Things to know:
 ### Turns near images
 
 ```bash
-curl 'localhost:7405/squad/495d8c/turns-near-images?minutes=5&images=20'
+curl 'localhost:7405/squad/w4r3z/turns-near-images?minutes=5&images=20'
 ```
 
 The images most recently asked for, each with ravel's conversation turns
@@ -343,13 +338,13 @@ Each image carries `render_requested`, `turn_count`, `turns`, and
 `more_turns_not_shown` when there were more than 200. `sources` gives Pan's
 and ravel's status.
 
-## Errors about the squaddie id
+## Errors about the squaddie name
 
 | Code | When |
 |---|---|
-| 400 | the request names no squaddie, or the id is not 6 to 40 hex characters |
+| 400 | the request names no squaddie, or what it gives is not a name |
 | 404 | no daemon lists that squaddie |
-| 409 | the id matches more than one squaddie |
+| 409 | the name matches more than one store |
 | 503 | the squaddie was not found and a daemon was down, so it cannot be ruled out |
 
 ## License

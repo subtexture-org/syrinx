@@ -13,7 +13,7 @@
 //! HOW IT IS LAID OUT. One store's descriptions sit in one named graph, and
 //! that graph's name is the store's own address (tr1pl3x, 2026-11-19):
 //! `https://repolex.ai/{squad}/{user}/{engine}/`, or
-//! `https://repolex.ai/store/{id}/{engine}/` while a squaddie's stores have
+//! `https://repolex.ai/store/{name}/{engine}/` while a squaddie's stores have
 //! no {squad}/{user} address yet. No port and no host. So the standard pattern
 //! says both things at once, with no vocabulary of Syrinx's own:
 //!
@@ -108,7 +108,7 @@ pub fn address(squaddie: &Squaddie, engine: Engine) -> String {
     // the platform root itself, the same for all of them. That names nobody.
     match squaddie.root().filter(|r| r.trim_end_matches('/') != PLATFORM.trim_end_matches('/')) {
         Some(root) => format!("{}/{}/", root.trim_end_matches('/'), engine.name()),
-        None => format!("{PLATFORM}store/{}/{}/", squaddie.id, engine.name()),
+        None => format!("{PLATFORM}store/{}/{}/", squaddie.label().unwrap_or("unnamed"), engine.name()),
     }
 }
 
@@ -133,12 +133,14 @@ pub async fn gather(engines: &Engines, who: &[String]) {
     let mut stores = Vec::new();
     for squaddie in dir.listed() {
         let wanted = everyone || who.iter().any(|w| dir.resolve(w).map(|s| s.id == squaddie.id).unwrap_or(false));
-        if !wanted {
+        // A store no daemon gives a name for cannot be named in an address,
+        // so nothing is gathered from it.
+        if !wanted || squaddie.label().is_none() {
             continue;
         }
         for (engine, store) in &squaddie.stores {
             let address = address(squaddie, *engine);
-            let mut entry = json!({ "squaddie": squaddie.id, "name": squaddie.username.as_ref().or(squaddie.name.as_ref()), "engine": engine, "address": address, "graphs": 0, "statements": 0, "error": null });
+            let mut entry = json!({ "name": squaddie.label(), "engine": engine, "address": address, "graphs": 0, "statements": 0, "error": null });
             let rows = match engines.sparql(*engine, store, QUERY, None).await {
                 Ok(v) => crate::federate::parse(&v),
                 Err(e) => Err(format!("{e:?}")),
@@ -180,7 +182,7 @@ mod tests {
     fn a_store_address_has_no_host_or_port_and_reads_back() {
         let mut dir = Directory { squaddies: Default::default(), engines: Default::default(), collisions: Default::default() };
         let named = Squaddie { id: "b5f080".into(), genesis: None, name: None, username: Some("m4xx".into()), squad: None, folder: None, roots: [(Engine::GitLex, "https://repolex.ai/7r1pl3f0rc3/m4xx/".to_string())].into(), stores: Default::default(), as_of: Default::default() };
-        let old = Squaddie { id: "f41c0d".into(), roots: [(Engine::GitLex, "https://repolex.ai/".to_string())].into(), username: None, ..named.clone() };
+        let old = Squaddie { id: "f41c0d".into(), roots: [(Engine::GitLex, "https://repolex.ai/".to_string())].into(), username: None, name: Some("commonplace".into()), ..named.clone() };
         dir.squaddies.insert(named.id.clone(), named.clone());
         dir.squaddies.insert(old.id.clone(), old.clone());
 
@@ -189,7 +191,7 @@ mod tests {
         assert_eq!(store_of(&dir, &a).map(|(s, e)| (s.id.as_str(), e)), Some(("b5f080", Engine::Pan)));
 
         let b = address(&old, Engine::GitLex);
-        assert_eq!(b, "https://repolex.ai/store/f41c0d/git-lex/");
+        assert_eq!(b, "https://repolex.ai/store/commonplace/git-lex/");
         assert_eq!(store_of(&dir, &b).map(|(s, e)| (s.id.as_str(), e)), Some(("f41c0d", Engine::GitLex)));
 
         assert!(store_of(&dir, "https://repolex.ai/git-lex/").is_none());

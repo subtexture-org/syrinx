@@ -15,11 +15,16 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub const SHORT: usize = 6;
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug)]
 pub struct Squaddie {
-    /// First six characters of the first-commit id.
+    /// First six characters of the first-commit id. INTERNAL: it is how the
+    /// daemons' lists are lined up, and it is never shown, never accepted in
+    /// a request and never put in an address (goodlux, 2026-11-20: people and
+    /// stores are known by their readable names, everywhere).
     pub id: String,
-    /// The full 40-character first-commit id, when gitlexd knows the squaddie.
+    /// The full 40-character first-commit id, when gitlexd knows the
+    /// squaddie. INTERNAL, as above: used to send gitlexd its own id and to
+    /// recognise the owner of a store from a token.
     pub genesis: Option<String>,
     pub name: Option<String>,
     /// The squaddie's name as it stands in addresses (`m4xx`): one lowercase
@@ -72,7 +77,35 @@ pub enum ResolveError {
     Ambiguous,
 }
 
+impl Serialize for Squaddie {
+    /// What is shown of a squaddie. No first-commit id, and no store ids:
+    /// the engines that hold a store are listed by name.
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        serde_json::json!({
+            "name": self.label(),
+            "squad": self.squad,
+            "folder": self.folder,
+            "roots": self.roots,
+            "stores": self.stores.keys().collect::<Vec<_>>(),
+            "as_of": self.as_of,
+        })
+        .serialize(s)
+    }
+}
+
 impl Squaddie {
+    /// The readable name this one is known by: its user name, or for a store
+    /// that belongs to no squad the name gitlexd gives its repository.
+    pub fn label(&self) -> Option<&str> {
+        self.username.as_deref().or(self.name.as_deref())
+    }
+
+    /// The same, for messages and records, where a store with no name at all
+    /// still has to be mentioned.
+    pub fn shown(&self) -> &str {
+        self.label().unwrap_or("(a store with no name)")
+    }
+
     /// Where this squaddie's addresses start: the root its git-lex store
     /// reports, since git-lex is where its documents are, or failing that
     /// one any other engine reports. A caller's query is read against it.
@@ -206,41 +239,19 @@ impl Directory {
         self.squaddies.values().filter(|a| !self.collisions.contains(&a.id)).collect()
     }
 
-    /// Turn the id or the name a caller sent into one squaddie, or refuse.
-    pub fn resolve(&self, id: &str) -> Result<&Squaddie, ResolveError> {
-        // A name has a letter from g to z, so it is never mistaken for an id.
-        if calamus::names::is_name(id) {
-            let mut named = self.listed().into_iter().filter(|a| a.username.as_deref() == Some(id));
-            return match (named.next(), named.next()) {
-                (Some(squaddie), None) => Ok(squaddie),
-                (Some(_), Some(_)) => Err(ResolveError::Ambiguous),
-                _ if self.down().is_empty() => Err(ResolveError::Unknown),
-                _ => Err(ResolveError::CannotTell(self.down())),
-            };
-        }
-        let id = id.to_ascii_lowercase();
-        if id.len() < SHORT || id.len() > 40 || !is_hex(&id) {
+    /// Turn the name a caller sent into one squaddie, or refuse. Only a
+    /// name is accepted. A first-commit id, short or long, is not a name.
+    pub fn resolve(&self, name: &str) -> Result<&Squaddie, ResolveError> {
+        if name.is_empty() || name.len() > 64 || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
             return Err(ResolveError::Malformed);
         }
-        let short = &id[..SHORT];
-        if self.collisions.contains(short) {
-            return Err(ResolveError::Ambiguous);
+        let mut named = self.listed().into_iter().filter(|a| a.label() == Some(name));
+        match (named.next(), named.next()) {
+            (Some(squaddie), None) => Ok(squaddie),
+            (Some(_), Some(_)) => Err(ResolveError::Ambiguous),
+            _ if self.down().is_empty() => Err(ResolveError::Unknown),
+            _ => Err(ResolveError::CannotTell(self.down())),
         }
-        let not_found = || {
-            let down = self.down();
-            if down.is_empty() { ResolveError::Unknown } else { ResolveError::CannotTell(down) }
-        };
-        let squaddie = self.squaddies.get(short).ok_or_else(not_found)?;
-        if id.len() > SHORT {
-            // A longer id must match the full id. If no daemon has told us
-            // the full id, the extra characters cannot be checked, and an id
-            // that cannot be checked is not accepted.
-            match &squaddie.genesis {
-                Some(full) if full.starts_with(&id) => {}
-                _ => return Err(not_found()),
-            }
-        }
-        Ok(squaddie)
     }
 }
 
@@ -264,56 +275,40 @@ mod tests {
     }
 
     #[test]
-    fn a_name_resolves_like_an_id_and_is_never_read_as_one() {
+    fn a_squaddie_is_found_by_name_and_never_by_a_first_commit_id() {
         let d = dir();
         assert_eq!(d.resolve("m4xx").unwrap().id, "b5f080");
         assert_eq!(d.resolve("m4xx").unwrap().root(), Some("https://repolex.ai/7r1pl3f0rc3/m4xx/"));
-        // Not a store's name, and not an id either.
+        assert_eq!(d.resolve("m4xx").unwrap().stores.len(), 2);
         assert!(matches!(d.resolve("s3lk13"), Err(ResolveError::Unknown)));
-        assert!(matches!(d.resolve("M4XX"), Err(ResolveError::Malformed)));
-        // A store whose daemon gives no root has none: nothing is made up.
-        assert_eq!(d.resolve("000000").unwrap().root(), None);
-    }
-
-    #[test]
-    fn malformed_ids_are_refused() {
-        let d = dir();
-        // "zzzzzz" has the shape of a name now, so it is unknown and not malformed.
-        assert_eq!(d.resolve("zzzzzz").unwrap_err(), ResolveError::Unknown);
-        for bad in ["", "b5f08", "zz-zz", "../../etc/passwd", "b5f080a1bd3c1c143c7397f8835157363e990d7b0"] {
+        for hex in ["b5f080", "b5f080a1", "b5f080a1bd3c1c143c7397f8835157363e990d7b", "000000"] {
+            assert_eq!(d.resolve(hex).unwrap_err(), ResolveError::Unknown, "{hex}");
+        }
+        for bad in ["", "zz zz", "../../etc/passwd"] {
             assert_eq!(d.resolve(bad).unwrap_err(), ResolveError::Malformed, "{bad:?}");
         }
     }
 
     #[test]
-    fn short_and_full_ids_resolve_to_the_same_squaddie() {
-        let d = dir();
-        let a = d.resolve("b5f080").unwrap();
-        assert_eq!(a.name.as_deref(), Some("m4xx"));
-        assert_eq!(a.stores.len(), 2);
-        assert_eq!(d.resolve("B5F080A1BD3C1C143C7397F8835157363E990D7B").unwrap().id, "b5f080");
-        assert_eq!(d.resolve("b5f080a1").unwrap().id, "b5f080");
+    fn what_is_shown_of_a_squaddie_carries_no_first_commit_id() {
+        let shown = serde_json::to_string(d_me()).unwrap();
+        assert!(shown.contains("\"name\":\"m4xx\"") && !shown.contains("b5f080"), "{shown}");
     }
 
-    #[test]
-    fn a_longer_id_must_match_the_full_id() {
-        let d = dir();
-        assert_eq!(d.resolve("b5f080ff").unwrap_err(), ResolveError::Unknown);
-        // 000000 is known only by six characters, so a longer spelling cannot be checked.
-        assert_eq!(d.resolve("0000000").unwrap_err(), ResolveError::Unknown);
-        assert!(d.resolve("000000").is_ok());
+    fn d_me() -> &'static Squaddie {
+        Box::leak(Box::new(dir().resolve("m4xx").unwrap().clone()))
     }
 
     #[test]
     fn unknown_is_unknown_and_never_a_default() {
-        assert_eq!(dir().resolve("abcdef").unwrap_err(), ResolveError::Unknown);
+        assert_eq!(dir().resolve("nobody").unwrap_err(), ResolveError::Unknown);
     }
 
     #[test]
     fn shared_short_ids_are_not_routed() {
         let mut d = dir();
         d.add(Engine::GitLex, "b5f080ffffffffffffffffffffffffffffffffff".into(), None, None);
-        assert_eq!(d.resolve("b5f080").unwrap_err(), ResolveError::Ambiguous);
+        assert_eq!(d.resolve("m4xx").unwrap_err(), ResolveError::Unknown);
         assert!(d.listed().iter().all(|a| a.id != "b5f080"));
     }
 }

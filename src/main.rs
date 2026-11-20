@@ -72,7 +72,7 @@ enum Commands {
     /// Send a SPARQL query through a running Syrinx and print the rows
     ///
     /// syrinx sparql "<sparql>"            your own stores (needs your token)
-    /// syrinx sparql <name> "<sparql>"     the stores of the one named: a name (m4xx) or an id
+    /// syrinx sparql <name> "<sparql>"     the stores of the one named, by user name (m4xx)
     /// syrinx sparql -                     the query from standard input
     ///
     /// The query names each store it asks in a SERVICE block
@@ -147,9 +147,8 @@ fn main() -> anyhow::Result<()> {
             for a in dir.squad() {
                 let has = |e| if a.stores.contains_key(&e) { "yes" } else { "-" };
                 println!(
-                    "{}  {:<12}  git-lex:{:<3}  pan:{:<3}  ravel:{:<3}  horae:{:<3}",
-                    a.id,
-                    a.name.as_deref().unwrap_or("?"),
+                    "{:<12}  git-lex:{:<3}  pan:{:<3}  ravel:{:<3}  horae:{:<3}",
+                    a.shown(),
                     has(engines::Engine::GitLex),
                     has(engines::Engine::Pan),
                     has(engines::Engine::Ravel),
@@ -246,7 +245,7 @@ async fn sparql(args: Vec<String>, engine: Option<String>, json: bool, syrinx: &
             None => c["squaddie"].as_str().unwrap_or("?").to_string(),
         },
     };
-    let about = body["squaddie"]["name"].as_str().or(body["squaddie"]["id"].as_str()).unwrap_or("?");
+    let about = body["squaddie"]["name"].as_str().unwrap_or("?");
     eprintln!("syrinx: caller {caller}; squaddie {about}");
     for s in body["sources"].as_array().into_iter().flatten() {
         eprintln!("syrinx:   {} {}: {}, {} rows, {} ms", s["engine"].as_str().unwrap_or("?"), s["store"].as_str().unwrap_or("?"), s["status"].as_str().unwrap_or("?"), s["rows"], s["ms"]);
