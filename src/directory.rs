@@ -28,6 +28,11 @@ pub struct Squaddie {
     /// The squad this one belongs to, as gitlexd reports it. None: not a
     /// squaddie (a project, a shared repository, a test).
     pub squad: Option<String>,
+    /// The folder on this machine that holds this one's repository, as the
+    /// daemons report it (gitlexd first). A daemon keeps its own store in a
+    /// hidden folder inside it (`.pan`, `.horae`). Given here so no daemon
+    /// needs a folder list of its own (goodlux, 2026-11-20).
+    pub folder: Option<String>,
     /// Engine name -> where every address in that store starts, for the
     /// engines whose daemon says. A store that has not moved to an address
     /// with its squad and name in it reports `https://repolex.ai/`.
@@ -99,6 +104,7 @@ impl Directory {
                     state.stores = entries.len();
                     for entry in entries {
                         let (username, root, squad) = (entry.username.clone(), entry.root.clone(), entry.squad.clone());
+                        let folder = entry.folder.clone();
                         let short = entry.id.get(..SHORT).map(str::to_string);
                         dir.add(engine, entry.id, entry.name, entry.as_of);
                         if let Some(squaddie) = short.and_then(|s| dir.squaddies.get_mut(&s)) {
@@ -107,6 +113,9 @@ impl Directory {
                             }
                             if squaddie.squad.is_none() {
                                 squaddie.squad = squad;
+                            }
+                            if squaddie.folder.is_none() {
+                                squaddie.folder = folder;
                             }
                             if let Some(root) = root {
                                 squaddie.roots.entry(engine).or_insert(root);
@@ -139,6 +148,7 @@ impl Directory {
             name: None,
             username: None,
             squad: None,
+            folder: None,
             roots: BTreeMap::new(),
             stores: BTreeMap::new(),
             as_of: BTreeMap::new(),

@@ -72,6 +72,9 @@ pub struct StoreEntry {
     /// Where every address in the store starts
     /// (`https://repolex.ai/7r1pl3f0rc3/m4xx/`), when the daemon gives it.
     pub root: Option<String>,
+    /// The folder on this machine the store belongs to (the soul's
+    /// repository), when the daemon gives one.
+    pub folder: Option<String>,
 }
 
 #[derive(Debug)]
@@ -173,7 +176,13 @@ impl Engines {
                 Engine::Horae => (text("username"), text("base"), None),
                 Engine::Pan | Engine::Ravel => (None, None, None),
             };
-            out.push(StoreEntry { id: id.to_ascii_lowercase(), name, as_of, username, root, squad });
+            // The folder has two names too: "path" from gitlexd and raveld,
+            // "root" from pand and horaed.
+            let folder = match e {
+                Engine::GitLex | Engine::Ravel => text("path"),
+                Engine::Pan | Engine::Horae => text("root"),
+            };
+            out.push(StoreEntry { id: id.to_ascii_lowercase(), name, as_of, username, root, squad, folder });
         }
         Ok(out)
     }

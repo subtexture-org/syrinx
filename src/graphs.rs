@@ -179,7 +179,7 @@ mod tests {
     #[test]
     fn a_store_address_has_no_host_or_port_and_reads_back() {
         let mut dir = Directory { squaddies: Default::default(), engines: Default::default(), collisions: Default::default() };
-        let named = Squaddie { id: "b5f080".into(), genesis: None, name: None, username: Some("m4xx".into()), squad: None, roots: [(Engine::GitLex, "https://repolex.ai/7r1pl3f0rc3/m4xx/".to_string())].into(), stores: Default::default(), as_of: Default::default() };
+        let named = Squaddie { id: "b5f080".into(), genesis: None, name: None, username: Some("m4xx".into()), squad: None, folder: None, roots: [(Engine::GitLex, "https://repolex.ai/7r1pl3f0rc3/m4xx/".to_string())].into(), stores: Default::default(), as_of: Default::default() };
         let old = Squaddie { id: "f41c0d".into(), roots: [(Engine::GitLex, "https://repolex.ai/".to_string())].into(), username: None, ..named.clone() };
         dir.squaddies.insert(named.id.clone(), named.clone());
         dir.squaddies.insert(old.id.clone(), old.clone());
