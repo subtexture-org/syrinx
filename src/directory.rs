@@ -123,7 +123,7 @@ impl Directory {
             engines.list(Engine::Horae)
         );
         let mut dir = Directory { squaddies: BTreeMap::new(), engines: BTreeMap::new(), collisions: BTreeSet::new() };
-        // gitlexd first: it is the one that knows full ids and names.
+        // gitlexd first: it is the one that lists everybody.
         for (engine, listed) in [(Engine::GitLex, lex), (Engine::Pan, pan), (Engine::Ravel, ravel), (Engine::Horae, horae)] {
             let mut state = EngineState {
                 daemon: engine.daemon(),
@@ -136,20 +136,55 @@ impl Directory {
                 Ok(entries) => {
                     state.stores = entries.len();
                     for mut entry in entries {
-                        // pand names a store by its soul's user name, never by
-                        // the first-commit id (goodlux, 2026-11-20). Such a
-                        // store is lined up with the squaddie of that name,
-                        // whom gitlexd has already listed.
+                        // A store is lined up with the others of the same
+                        // user name (goodlux, 2026-11-20: names, never the
+                        // first-commit id). A daemon that still lists by that
+                        // id and gives no name falls through to the old way.
                         let hex = entry.id.len() >= SHORT && is_hex(&entry.id);
-                        let by_name = if hex { None } else { entry.username.clone().or_else(|| calamus::names::is_name(&entry.id).then(|| entry.id.clone())) };
-                        if !hex {
-                            let found = by_name.as_deref().and_then(|n| dir.squaddies.values_mut().find(|s| s.username.as_deref() == Some(n)));
-                            match found {
-                                Some(squaddie) if !squaddie.stores.contains_key(&engine) => {
-                                    squaddie.stores.insert(engine, std::mem::take(&mut entry.id));
-                                }
-                                _ => tracing::warn!(engine = engine.name(), id = %entry.id, "daemon listed a store by a name no other daemon knows, or twice; skipped"),
+                        let by_name = entry.username.clone().or_else(|| (!hex && calamus::names::is_name(&entry.id)).then(|| entry.id.clone()));
+                        if let Some(n) = by_name.as_deref() {
+                            let known = dir.squaddies.values().any(|s| s.username.as_deref() == Some(n));
+                            if !known && !hex {
+                                // The first daemon to name this one. The key is
+                                // the name; there is no id to key by.
+                                dir.squaddies.insert(format!("name:{n}"), Squaddie {
+                                    id: format!("name:{n}"),
+                                    genesis: None,
+                                    name: entry.name.clone(),
+                                    username: Some(n.to_string()),
+                                    squad: None,
+                                    folder: None,
+                                    roots: BTreeMap::new(),
+                                    stores: BTreeMap::new(),
+                                    as_of: BTreeMap::new(),
+                                });
                             }
+                            if known || !hex {
+                                let squaddie = dir.squaddies.values_mut().find(|s| s.username.as_deref() == Some(n)).expect("just found or made");
+                                if squaddie.stores.contains_key(&engine) {
+                                    tracing::warn!(engine = engine.name(), name = n, "daemon listed two stores by this name; the second is skipped");
+                                    continue;
+                                }
+                                if hex && squaddie.genesis.is_none() && entry.id.len() == 40 {
+                                    squaddie.genesis = Some(entry.id.clone());
+                                }
+                                squaddie.stores.insert(engine, std::mem::take(&mut entry.id));
+                                if let Some(v) = entry.as_of.take() {
+                                    squaddie.as_of.insert(engine, v);
+                                }
+                                if squaddie.squad.is_none() {
+                                    squaddie.squad = entry.squad.take();
+                                }
+                                if squaddie.folder.is_none() {
+                                    squaddie.folder = entry.folder.take();
+                                }
+                                if let Some(root) = entry.root.take() {
+                                    squaddie.roots.entry(engine).or_insert(root);
+                                }
+                                continue;
+                            }
+                        } else if !hex {
+                            tracing::warn!(engine = engine.name(), id = %entry.id, "daemon listed a store with no name and no id; skipped");
                             continue;
                         }
                         let (username, root, squad) = (entry.username.clone(), entry.root.clone(), entry.squad.clone());
@@ -232,7 +267,8 @@ impl Directory {
     /// The members of a squad, and nothing else (goodlux, 2026-11-20: a
     /// list called squad holds squad members only).
     pub fn squad(&self) -> Vec<&Squaddie> {
-        self.listed().into_iter().filter(|a| a.squad.is_some()).collect()
+        // "default" is what a daemon calls a standalone store with no squad.
+        self.listed().into_iter().filter(|a| a.squad.as_deref().is_some_and(|s| s != "default")).collect()
     }
 
     /// Everything the daemons list that can be routed to: squaddies and the

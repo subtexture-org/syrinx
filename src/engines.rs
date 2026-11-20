@@ -132,6 +132,18 @@ impl Engines {
             Engine::Ravel => "/ravel/stores",
             Engine::Horae => "/stores",
         };
+        // gitlexd is moving to the stack-wide shape (/git-lex/stores) in one
+        // step, with no period on both. Syrinx asks the new route first and
+        // the old one if that is not there, so the switch needs no timing.
+        let mut path = path;
+        let mut new_lex = false;
+        if e == Engine::GitLex {
+            let probe = self.http.get(format!("{}/git-lex/stores", self.base(e))).send().await.map_err(|err| down(e, &err))?;
+            if probe.status().is_success() {
+                path = "/git-lex/stores";
+                new_lex = true;
+            }
+        }
         let url = format!("{}{}", self.base(e), path);
         let resp = self.http.get(&url).send().await.map_err(|err| down(e, &err))?;
         let status = resp.status();
@@ -144,6 +156,7 @@ impl Engines {
         }
         // gitlexd wraps its list in {"souls": [...]}; the others return a bare list.
         let rows = match e {
+            Engine::GitLex if new_lex => body.get("stores").and_then(Value::as_array),
             Engine::GitLex => body.get("souls").and_then(Value::as_array),
             Engine::Pan | Engine::Ravel | Engine::Horae => body.as_array(),
         }
@@ -160,6 +173,12 @@ impl Engines {
             let pan_id = match e {
                 Engine::Pan | Engine::Ravel => match (row.get("org").and_then(Value::as_str), row.get("store").and_then(Value::as_str)) {
                     (Some(org), Some(store)) => Some(format!("{org}/{store}")),
+                    _ => continue,
+                },
+                // gitlexd's new list says "squad" and "username", and gives
+                // no first-commit id.
+                Engine::GitLex if new_lex => match (row.get("squad").and_then(Value::as_str), row.get("username").and_then(Value::as_str)) {
+                    (Some(squad), Some(username)) => Some(format!("{squad}/{username}")),
                     _ => continue,
                 },
                 _ => None,
@@ -185,6 +204,7 @@ impl Engines {
             let text = |key: &str| row.get(key).and_then(Value::as_str).filter(|v| !v.is_empty()).map(str::to_string);
             let (username, root, squad) = match e {
                 // raveld gives the same three as gitlexd since 0.10.0.
+                Engine::GitLex if new_lex => (text("username"), text("base"), text("squad")),
                 Engine::GitLex => (text("username"), text("root"), text("squad")),
                 Engine::Ravel => (text("store"), text("root"), text("org")),
                 Engine::Horae => (text("username"), text("base"), None),
@@ -195,6 +215,7 @@ impl Engines {
             // pand's "root" is its own hidden folder (<folder>/.pan), not the
             // repository's, so it is not read as the folder.
             let folder = match e {
+                Engine::GitLex if new_lex => text("folder"),
                 Engine::GitLex | Engine::Ravel => text("path"),
                 Engine::Horae => text("root"),
                 Engine::Pan => None,
@@ -210,6 +231,12 @@ impl Engines {
     pub async fn sparql(&self, e: Engine, store_id: &str, query: &str, authorization: Option<&str>) -> Result<Value, EngineError> {
         let base = self.base(e);
         let req = match e {
+            // "squad/name" from gitlexd's new list; a first-commit id from its old one.
+            Engine::GitLex if store_id.contains('/') => self
+                .http
+                .post(format!("{base}/git-lex/{store_id}/sparql"))
+                .header("content-type", "application/sparql-query")
+                .body(query.to_string()),
             Engine::GitLex => self
                 .http
                 .post(format!("{base}/soul/{store_id}/sparql"))

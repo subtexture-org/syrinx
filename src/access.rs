@@ -93,6 +93,12 @@ pub fn check(caller: &Caller, squaddie: &Squaddie, engine: Engine, held: &Gather
     }
     // Each engine states these under its own name (git-lex:owner, pan:owner),
     // so the last word of the name is what is read.
+    // Or by squad and user name, where no daemon gives a first-commit id.
+    if let Some(p) = proven {
+        if p.username.is_some() && p.username == squaddie.username && p.squad.is_some() && p.squad == squaddie.squad {
+            return Ok(());
+        }
+    }
     let address = crate::graphs::address(squaddie, engine);
     let mut graphs: BTreeMap<String, Described> = BTreeMap::new();
     for q in held.dataset.iter() {
