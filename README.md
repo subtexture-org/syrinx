@@ -172,6 +172,7 @@ entry in `sources`, as `note`.
 | `POST` | `/squad/{name}/{engine}/sparql` | One SPARQL question to one store. `{engine}` is `git-lex`, `pan`, `ravel` or `horae` |
 | `POST` | `/squad/{name}/query` | One SPARQL question per engine, answered together |
 | `POST` | `/squad/{name}/sparql` | One SPARQL question with `SERVICE` blocks, one block per engine, joined by Syrinx (trial) |
+| `POST`, `GET` | `/{app}/{squad}/{name}/sparql` | One store on the stack-wide path, such as `/pan/7r1pl3f0rc3/s3lk13/sparql`: the same path the daemon answers on its own port, and the same answer |
 | `GET` | `/squad/{name}/turns-near-images` | Pan's newest images, each with ravel's conversation turns from within N minutes |
 
 ### One question to one store

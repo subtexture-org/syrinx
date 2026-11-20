@@ -9,6 +9,7 @@
 //!   POST /squad/{name}/{engine}/sparql      one SPARQL question to one of that squaddie's stores
 //!   POST /squad/{name}/query                one SPARQL question per engine, answered together
 //!   POST /squad/{name}/sparql               one SPARQL question with SERVICE blocks, joined here
+//!   POST /{app}/{squad}/{name}/sparql       one store, on the stack-wide path, answered as the daemon answers
 //!   GET  /squad/{name}/turns-near-images    a question that needs two engines: Pan's images,
 //!                                          and ravel's turns within N minutes of each
 //!
@@ -222,7 +223,7 @@ async fn sparql_one(
     body: String,
 ) -> Response {
     let Some(engine) = Engine::parse(&engine) else {
-        return err(StatusCode::NOT_FOUND, format!("unknown engine {engine:?}: the engines are git-lex, pan and ravel"));
+        return err(StatusCode::NOT_FOUND, format!("unknown engine {engine:?}: the engines are git-lex, pan, ravel and horae"));
     };
     let query = match query_text(&headers, &body) {
         Ok(q) => q,
@@ -238,6 +239,47 @@ async fn sparql_one(
     let mut body = json!(answer);
     body["squaddie"] = json!(squaddie);
     (answer.http_status(), Json(body)).into_response()
+}
+
+/// The stack-wide route (goodlux, 2026-11-20): /{app}/{squad}/{name}/sparql,
+/// the same path a daemon answers on its own port, and the same answer: the
+/// standard results document with nothing wrapped round it. So one port
+/// reaches every store, and a client that knows this shape can go to a daemon
+/// directly without learning another.
+async fn pass_through(
+    State(engines): State<Shared>,
+    Extension(caller): Extension<Caller>,
+    Path((app, squad, name)): Path<(String, String, String)>,
+    Query(params): Query<HashMap<String, String>>,
+    headers: HeaderMap,
+    body: String,
+) -> Response {
+    let Some(engine) = Engine::parse(&app) else {
+        return err(StatusCode::NOT_FOUND, format!("no app is called {app:?}. The apps are git-lex, pan, ravel and horae, and the route is /{{app}}/{{squad}}/{{name}}/sparql"));
+    };
+    // SPARQL 1.1 Protocol: the query is the body, or ?query= on a GET.
+    let query = match params.get("query") {
+        Some(q) if !q.trim().is_empty() => q.clone(),
+        _ => match query_text(&headers, &body) {
+            Ok(q) => q,
+            Err(r) => return r,
+        },
+    };
+    let (dir, squaddie) = match find(&engines, &name).await {
+        Ok(x) => x,
+        Err(r) => return r,
+    };
+    if squaddie.squad.as_deref() != Some(squad.as_str()) {
+        return err(StatusCode::NOT_FOUND, format!("{name} is not in a squad called {squad}. GET /squad lists each squaddie with its squad"));
+    }
+    let answer = ask(&engines, &dir, &caller, &squaddie, engine, &query).await;
+    match (&answer.result, answer.status) {
+        (Some(v), "ok") => match v.get("ntriples").and_then(Value::as_str) {
+            Some(triples) => ([("content-type", "application/n-triples")], triples.to_string()).into_response(),
+            None => ([("content-type", "application/sparql-results+json")], v.to_string()).into_response(),
+        },
+        _ => err(answer.http_status(), answer.error.clone().unwrap_or_else(|| answer.status.to_string())),
+    }
 }
 
 /// One SPARQL question with SERVICE blocks. See federate.rs.
@@ -586,12 +628,12 @@ async fn needs_squaddie() -> Response {
 }
 
 async fn not_found() -> Response {
-    err(StatusCode::NOT_FOUND, "no such route. GET /health, GET /openapi.json, GET /whoami, the same four question routes under /me, GET /squad, GET /squad/{name}, POST /squad/{name}/{engine}/sparql, POST /squad/{name}/query, POST /squad/{name}/sparql, GET /squad/{name}/turns-near-images")
+    err(StatusCode::NOT_FOUND, "no such route. GET /health, GET /openapi.json, GET /whoami, the same four question routes under /me, GET /squad, GET /squad/{name}, POST /squad/{name}/{engine}/sparql, POST /squad/{name}/query, POST /squad/{name}/sparql, GET /squad/{name}/turns-near-images, and POST /{app}/{squad}/{name}/sparql, the same path each daemon answers on its own port")
 }
 
 /// Every route that answers a question, with its method. The OpenAPI
 /// description must list exactly these.
-const ROUTES: [(&str, &str); 13] = [
+const ROUTES: [(&str, &str); 15] = [
     ("get", "/health"),
     ("get", "/openapi.json"),
     ("get", "/whoami"),
@@ -605,6 +647,8 @@ const ROUTES: [(&str, &str); 13] = [
     ("post", "/me/sparql"),
     ("get", "/me/turns-near-images"),
     ("post", "/me/{engine}/sparql"),
+    ("post", "/{app}/{squad}/{name}/sparql"),
+    ("get", "/{app}/{squad}/{name}/sparql"),
 ];
 
 /// Decides who is asking, once, for every route. No header: unidentified,
@@ -646,6 +690,7 @@ pub fn router(engines: Engines, identity: Identity) -> Router {
         .route(ROUTES[10].1, post(me_sparql_federated))
         .route(ROUTES[11].1, get(me_turns_near_images))
         .route(ROUTES[12].1, post(me_sparql_one))
+        .route(ROUTES[13].1, post(pass_through).get(pass_through))
         .route("/query", post(needs_squaddie).get(needs_squaddie))
         .route("/sparql", post(needs_squaddie).get(needs_squaddie))
         .fallback(not_found)

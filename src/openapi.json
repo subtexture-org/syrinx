@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Syrinx",
-    "version": "0.16.2",
+    "version": "0.17.0",
     "license": {
       "name": "Apache-2.0",
       "identifier": "Apache-2.0"
@@ -1412,6 +1412,148 @@
             "squaddieToken": []
           }
         ]
+      }
+    },
+    "/{app}/{squad}/{name}/sparql": {
+      "post": {
+        "operationId": "passThroughSparql",
+        "summary": "One SPARQL question to one store, on the stack-wide path",
+        "description": "The stack-wide route: the same path each daemon answers on its own port (`/pan/7r1pl3f0rc3/s3lk13/sparql`), passed through to that daemon. SPARQL 1.1 Protocol. Read-only.",
+        "parameters": [
+          {
+            "name": "app",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "git-lex",
+                "pan",
+                "ravel",
+                "horae"
+              ]
+            },
+            "description": "The app that holds the store."
+          },
+          {
+            "name": "squad",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The squad's name on record, such as `7r1pl3f0rc3`."
+          },
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The squaddie's user name, such as `m4xx`."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/sparql-query": {
+              "schema": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The standard results document, as the daemon returned it, with nothing wrapped round it. A CONSTRUCT answers `application/n-triples`.",
+            "content": {
+              "application/sparql-results+json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The daemon refused the query."
+          },
+          "404": {
+            "description": "No such app, squad, squaddie or store."
+          },
+          "503": {
+            "description": "The daemon did not answer."
+          }
+        }
+      },
+      "get": {
+        "operationId": "passThroughSparqlGet",
+        "summary": "The same, with the query in `?query=`",
+        "description": "The stack-wide route: the same path each daemon answers on its own port (`/pan/7r1pl3f0rc3/s3lk13/sparql`), passed through to that daemon. SPARQL 1.1 Protocol. Read-only.",
+        "parameters": [
+          {
+            "name": "app",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "git-lex",
+                "pan",
+                "ravel",
+                "horae"
+              ]
+            },
+            "description": "The app that holds the store."
+          },
+          {
+            "name": "squad",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The squad's name on record, such as `7r1pl3f0rc3`."
+          },
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The squaddie's user name, such as `m4xx`."
+          },
+          {
+            "name": "query",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The standard results document, as the daemon returned it, with nothing wrapped round it. A CONSTRUCT answers `application/n-triples`.",
+            "content": {
+              "application/sparql-results+json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The daemon refused the query."
+          },
+          "404": {
+            "description": "No such app, squad, squaddie or store."
+          },
+          "503": {
+            "description": "The daemon did not answer."
+          }
+        }
       }
     }
   },
