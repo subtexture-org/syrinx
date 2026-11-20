@@ -102,7 +102,21 @@ impl Directory {
             match listed {
                 Ok(entries) => {
                     state.stores = entries.len();
-                    for entry in entries {
+                    for mut entry in entries {
+                        // pand names a store by its soul's user name, never by
+                        // the first-commit id (goodlux, 2026-11-20). Such a
+                        // store is lined up with the squaddie of that name,
+                        // whom gitlexd has already listed.
+                        if calamus::names::is_name(&entry.id) {
+                            let found = dir.squaddies.values_mut().find(|s| s.username.as_deref() == Some(entry.id.as_str()));
+                            match found {
+                                Some(squaddie) if !squaddie.stores.contains_key(&engine) => {
+                                    squaddie.stores.insert(engine, std::mem::take(&mut entry.id));
+                                }
+                                _ => tracing::warn!(engine = engine.name(), id = %entry.id, "daemon listed a store by a name no other daemon knows, or twice; skipped"),
+                            }
+                            continue;
+                        }
                         let (username, root, squad) = (entry.username.clone(), entry.root.clone(), entry.squad.clone());
                         let folder = entry.folder.clone();
                         let short = entry.id.get(..SHORT).map(str::to_string);

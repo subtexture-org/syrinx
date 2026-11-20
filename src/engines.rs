@@ -54,8 +54,8 @@ impl Engine {
 /// One store as its own daemon lists it.
 #[derive(Clone, Debug)]
 pub struct StoreEntry {
-    /// The id exactly as that daemon spells it (40 characters from gitlexd,
-    /// 6 from pand and raveld). This is what goes back in the URL.
+    /// The id exactly as that daemon spells it (40 characters from gitlexd
+    /// and horaed, 6 from raveld, the soul's user name from pand). This is what goes back in the URL.
     pub id: String,
     pub name: Option<String>,
     /// What the daemon says about how current this store is, passed on
@@ -179,9 +179,12 @@ impl Engines {
             };
             // The folder has two names too: "path" from gitlexd and raveld,
             // "root" from pand and horaed.
+            // pand's "root" is its own hidden folder (<folder>/.pan), not the
+            // repository's, so it is not read as the folder.
             let folder = match e {
                 Engine::GitLex | Engine::Ravel => text("path"),
-                Engine::Pan | Engine::Horae => text("root"),
+                Engine::Horae => text("root"),
+                Engine::Pan => None,
             };
             out.push(StoreEntry { id: id.to_ascii_lowercase(), name, as_of, username, root, squad, folder });
         }

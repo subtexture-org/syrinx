@@ -1,6 +1,6 @@
 [package]
 name = "syrinx"
-version = "0.15.2"
+version = "0.15.3"
 edition = "2021"
 description = "Syrinx — one address for the subtexture stack. Read-only. Asks gitlexd, pand and raveld about one squaddie and returns the answers, each labelled with the store it came from. Keeps no data."
 license = "Apache-2.0"
