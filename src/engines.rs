@@ -55,7 +55,7 @@ impl Engine {
 #[derive(Clone, Debug)]
 pub struct StoreEntry {
     /// The id exactly as that daemon spells it (40 characters from gitlexd
-    /// and horaed, 6 from raveld, the soul's user name from pand). This is what goes back in the URL.
+    /// and horaed, 6 from raveld, the soul's user name from raveld, "squad/name" from pand). This is what goes back in the URL.
     pub id: String,
     pub name: Option<String>,
     /// What the daemon says about how current this store is, passed on
@@ -126,7 +126,9 @@ impl Engines {
     pub async fn list(&self, e: Engine) -> Result<Vec<StoreEntry>, EngineError> {
         let path = match e {
             Engine::GitLex => "/souls",
-            Engine::Pan => "/stores",
+            // The stack-wide shape, /{app}/{squad}/{store}/..., pand first
+            // (goodlux, 2026-11-20).
+            Engine::Pan => "/pan/stores",
             Engine::Ravel => "/souls",
             Engine::Horae => "/stores",
         };
@@ -152,7 +154,16 @@ impl Engines {
         };
         let mut out = Vec::new();
         for row in rows {
-            let Some(id) = row.get(id_key).and_then(Value::as_str) else { continue };
+            // pand gives no id: a store is its squad ("org") and its name
+            // ("store"), and "org/store" is what goes back in its URL.
+            let pan_id = match e {
+                Engine::Pan => match (row.get("org").and_then(Value::as_str), row.get("store").and_then(Value::as_str)) {
+                    (Some(org), Some(store)) => Some(format!("{org}/{store}")),
+                    _ => continue,
+                },
+                _ => None,
+            };
+            let Some(id) = pan_id.as_deref().or_else(|| row.get(id_key).and_then(Value::as_str)) else { continue };
             // Only a name the daemon gives. pand and raveld give none, and
             // Syrinx does not make one up from a folder path.
             let name = row.get("name").and_then(Value::as_str).map(str::to_string);
@@ -175,7 +186,7 @@ impl Engines {
                 // raveld gives the same three as gitlexd since 0.10.0.
                 Engine::GitLex | Engine::Ravel => (text("username"), text("root"), text("squad")),
                 Engine::Horae => (text("username"), text("base"), None),
-                Engine::Pan => (None, None, None),
+                Engine::Pan => (text("store"), None, text("org")),
             };
             // The folder has two names too: "path" from gitlexd and raveld,
             // "root" from pand and horaed.
@@ -206,7 +217,7 @@ impl Engines {
             // from Pan's default store. Syrinx always names the store.
             Engine::Pan => self
                 .http
-                .post(format!("{base}/stores/{store_id}/sparql"))
+                .post(format!("{base}/pan/{store_id}/sparql"))
                 .header("content-type", "application/sparql-query")
                 .body(query.to_string()),
             // The standard route, the same as pand's (raveld 0.9.12,

@@ -140,8 +140,10 @@ impl Directory {
                         // the first-commit id (goodlux, 2026-11-20). Such a
                         // store is lined up with the squaddie of that name,
                         // whom gitlexd has already listed.
-                        if calamus::names::is_name(&entry.id) {
-                            let found = dir.squaddies.values_mut().find(|s| s.username.as_deref() == Some(entry.id.as_str()));
+                        let hex = entry.id.len() >= SHORT && is_hex(&entry.id);
+                        let by_name = if hex { None } else { entry.username.clone().or_else(|| calamus::names::is_name(&entry.id).then(|| entry.id.clone())) };
+                        if !hex {
+                            let found = by_name.as_deref().and_then(|n| dir.squaddies.values_mut().find(|s| s.username.as_deref() == Some(n)));
                             match found {
                                 Some(squaddie) if !squaddie.stores.contains_key(&engine) => {
                                     squaddie.stores.insert(engine, std::mem::take(&mut entry.id));
