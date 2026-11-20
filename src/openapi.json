@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Syrinx",
-    "version": "0.18.0",
+    "version": "0.18.1",
     "license": {
       "name": "Apache-2.0",
       "identifier": "Apache-2.0"

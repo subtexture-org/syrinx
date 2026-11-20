@@ -177,7 +177,13 @@ impl Engines {
                 },
                 // gitlexd's new list says "squad" and "username", and gives
                 // no first-commit id.
-                Engine::GitLex if new_lex => match (row.get("squad").and_then(Value::as_str), row.get("username").and_then(Value::as_str)) {
+                // The standard words are "org" and "store" (goodlux,
+                // 2026-11-20); the first build of the new list said "squad"
+                // and "username", so either is read until it is installed.
+                Engine::GitLex if new_lex => match (
+                    row.get("org").or_else(|| row.get("squad")).and_then(Value::as_str),
+                    row.get("store").or_else(|| row.get("username")).and_then(Value::as_str),
+                ) {
                     (Some(squad), Some(username)) => Some(format!("{squad}/{username}")),
                     _ => continue,
                 },
@@ -204,7 +210,7 @@ impl Engines {
             let text = |key: &str| row.get(key).and_then(Value::as_str).filter(|v| !v.is_empty()).map(str::to_string);
             let (username, root, squad) = match e {
                 // raveld gives the same three as gitlexd since 0.10.0.
-                Engine::GitLex if new_lex => (text("username"), text("base"), text("squad")),
+                Engine::GitLex if new_lex => (text("store").or_else(|| text("username")), text("base"), text("org").or_else(|| text("squad"))),
                 Engine::GitLex => (text("username"), text("root"), text("squad")),
                 Engine::Ravel => (text("store"), text("root"), text("org")),
                 Engine::Horae => (text("username"), text("base"), None),
