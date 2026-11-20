@@ -2,12 +2,12 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Syrinx",
-    "version": "0.14.0",
+    "version": "0.15.0",
     "license": {
       "name": "Apache-2.0",
       "identifier": "Apache-2.0"
     },
-    "description": "One address for the Subtexture stack. Read-only. Asks gitlexd, pand and raveld about one squaddie and returns the answers, each labelled with the squaddie, the engine and the store it came from. Keeps no data. Every request names its squaddie in the path; there is no default squaddie. A squaddie may prove who it is with `Authorization: Bearer <token>`, the token `git lex identity token` prints. With no header the request is answered and `caller` is null. A token that fails the check is refused with 401."
+    "description": "One address for the Subtexture stack. Read-only. Asks gitlexd, pand, raveld and horaed about one squaddie and returns the answers, each labelled with the squaddie, the engine and the store it came from. Keeps no data. Every request names its squaddie in the path; there is no default squaddie. A squaddie may prove who it is with `Authorization: Bearer <token>`, the token `git lex identity token` prints. With no header the request is answered and `caller` is null. A token that fails the check is refused with 401."
   },
   "servers": [
     {
@@ -96,7 +96,7 @@
     "/squad": {
       "get": {
         "operationId": "listSquad",
-        "summary": "Every squaddie, and which engines hold a store for it",
+        "summary": "The members of the squad, and which engines hold a store for each. Stores that belong to no squad (projects, shared repositories, tests) are not listed here",
         "responses": {
           "200": {
             "description": "The squaddies the daemons list right now.",
@@ -228,7 +228,8 @@
               "enum": [
                 "git-lex",
                 "pan",
-                "ravel"
+                "ravel",
+                "horae"
               ]
             }
           }
@@ -459,7 +460,7 @@
       "post": {
         "operationId": "sparqlFederated",
         "summary": "One SPARQL question with SERVICE blocks, one block per engine, joined by Syrinx (trial)",
-        "description": "SPARQL 1.1 Federated Query. The service names are the engines' ontology namespaces: `<https://repolex.ai/ontology/git-lex/>`, `<https://repolex.ai/ontology/pan/>`, `<https://repolex.ai/ontology/ravel/>`. Each block goes to that engine's store for the squaddie in the path. Rows found in one block are not passed into the next, so bound every block yourself.",
+        "description": "SPARQL 1.1 Federated Query. The service names are the engines' ontology namespaces: `<https://repolex.ai/ontology/git-lex/>`, `<https://repolex.ai/ontology/pan/>`, `<https://repolex.ai/ontology/ravel/>`, `<https://repolex.ai/ontology/horae/>`. Each block goes to that engine's store for the squaddie in the path. Rows found in one block are not passed into the next, so bound every block yourself.",
         "externalDocs": {
           "url": "https://www.w3.org/TR/sparql11-federated-query/"
         },
@@ -969,7 +970,7 @@
       "post": {
         "operationId": "mySparqlFederated",
         "summary": "For the caller's own stores: One SPARQL question with SERVICE blocks, one block per engine, joined by Syrinx (trial)",
-        "description": "The squaddie is the caller, proved by the token; the path names no id. Otherwise the same as `/squad/{id}/sparql`. SPARQL 1.1 Federated Query. The service names are the engines' ontology namespaces: `<https://repolex.ai/ontology/git-lex/>`, `<https://repolex.ai/ontology/pan/>`, `<https://repolex.ai/ontology/ravel/>`. Each block goes to that engine's store for the squaddie in the path. Rows found in one block are not passed into the next, so bound every block yourself.",
+        "description": "The squaddie is the caller, proved by the token; the path names no id. Otherwise the same as `/squad/{id}/sparql`. SPARQL 1.1 Federated Query. The service names are the engines' ontology namespaces: `<https://repolex.ai/ontology/git-lex/>`, `<https://repolex.ai/ontology/pan/>`, `<https://repolex.ai/ontology/ravel/>`, `<https://repolex.ai/ontology/horae/>`. Each block goes to that engine's store for the squaddie in the path. Rows found in one block are not passed into the next, so bound every block yourself.",
         "externalDocs": {
           "url": "https://www.w3.org/TR/sparql11-federated-query/"
         },
@@ -1314,7 +1315,8 @@
               "enum": [
                 "git-lex",
                 "pan",
-                "ravel"
+                "ravel",
+                "horae"
               ]
             }
           }
@@ -1509,7 +1511,8 @@
             "enum": [
               "git-lex",
               "pan",
-              "ravel"
+              "ravel",
+              "horae"
             ]
           },
           "store": {

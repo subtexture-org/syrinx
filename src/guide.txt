@@ -33,7 +33,7 @@ Some names mean the same thing in every store. Use these first:
   subtexture:title         subtexture:description     subtexture:id
   subtexture:createdDate   subtexture:updatedDate     subtexture:relatedToId
 
-All three stores answer them.
+All the stores answer them.
 Every store also has names of its own, such as pan:renderRequestDate.
 
 

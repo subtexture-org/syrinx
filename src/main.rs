@@ -11,7 +11,7 @@ mod graphs;
 mod serve;
 
 #[derive(Parser)]
-#[command(name = "syrinx", version, about = "One address for the subtexture stack: asks gitlexd, pand and raveld about one squaddie. Read-only.")]
+#[command(name = "syrinx", version, about = "One address for the subtexture stack: asks gitlexd, pand, raveld and horaed about one squaddie. Read-only.")]
 struct Cli {
     #[command(subcommand)]
     command: Commands,
@@ -28,6 +28,9 @@ struct Daemons {
     /// Where raveld listens
     #[arg(long, env = "SYRINX_RAVELD", default_value = "http://127.0.0.1:7881")]
     raveld: String,
+    /// Where horaed listens
+    #[arg(long, env = "SYRINX_HORAED", default_value = "http://127.0.0.1:1220")]
+    horaed: String,
     /// Seconds to wait for one daemon to answer one question
     #[arg(long, default_value = "30")]
     timeout: u64,
@@ -35,7 +38,7 @@ struct Daemons {
 
 impl Daemons {
     fn engines(&self) -> anyhow::Result<engines::Engines> {
-        engines::Engines::new(&self.gitlexd, &self.pand, &self.raveld, Duration::from_secs(self.timeout))
+        engines::Engines::new(&self.gitlexd, &self.pand, &self.raveld, &self.horaed, Duration::from_secs(self.timeout))
     }
 }
 
@@ -54,8 +57,9 @@ enum Commands {
         #[arg(long, env = "SYRINX_IDENTITY_KEYS")]
         identity_keys: Option<std::path::PathBuf>,
         /// Whose stores to ask for the descriptions of their named graphs:
-        /// ids or names separated by commas, or `all`. Empty: nobody's.
-        #[arg(long, env = "SYRINX_GRAPHS_FROM", value_delimiter = ',')]
+        /// ids or names separated by commas, or `all` (the default: goodlux,
+        /// 2026-11-20, gather every store's graph descriptions).
+        #[arg(long, env = "SYRINX_GRAPHS_FROM", value_delimiter = ',', default_value = "all")]
         graphs_from: Vec<String>,
         /// A folder holding the stack's ontologies as <name>/<name>.ttl
         /// (subtexture, git-lex, pan, ravel, horae). With it, a question
@@ -84,7 +88,7 @@ enum Commands {
         /// [<name>] "<sparql>"
         #[arg(num_args = 1..=2, required = true, value_name = "[NAME] SPARQL")]
         args: Vec<String>,
-        /// Send the text to one store as written: git-lex, pan or ravel
+        /// Send the text to one store as written: git-lex, pan, ravel or horae
         #[arg(long)]
         engine: Option<String>,
         /// Print the rows as W3C SPARQL JSON results instead of tab-separated lines
@@ -99,7 +103,7 @@ enum Commands {
     },
     /// How to write a query for Syrinx: the stores, their names, worked examples
     Guide,
-    /// Ask the daemons which squaddies they hold, print the list, and exit
+    /// Ask the daemons who is in the squad, print the list, and exit
     Squad {
         #[command(flatten)]
         daemons: Daemons,
@@ -140,15 +144,16 @@ fn main() -> anyhow::Result<()> {
                     eprintln!("{} at {}: {}", state.daemon, state.address, state.error.as_deref().unwrap_or("down"));
                 }
             }
-            for a in dir.listed() {
+            for a in dir.squad() {
                 let has = |e| if a.stores.contains_key(&e) { "yes" } else { "-" };
                 println!(
-                    "{}  {:<12}  git-lex:{:<3}  pan:{:<3}  ravel:{:<3}",
+                    "{}  {:<12}  git-lex:{:<3}  pan:{:<3}  ravel:{:<3}  horae:{:<3}",
                     a.id,
                     a.name.as_deref().unwrap_or("?"),
                     has(engines::Engine::GitLex),
                     has(engines::Engine::Pan),
                     has(engines::Engine::Ravel),
+                    has(engines::Engine::Horae),
                 );
             }
             Ok(())

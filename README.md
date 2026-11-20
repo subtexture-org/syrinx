@@ -2,10 +2,10 @@
 
 One address for the [Subtexture](https://github.com/repolex-ai/subtexture) stack.
 
-A squaddie's data lives in up to three stores, each served by its own daemon:
-its writing in git-lex (gitlexd), its media in Pan (pand), and its conversation
-transcripts in ravel (raveld). Syrinx is one port that answers questions about
-one squaddie across all three.
+A squaddie's data lives in up to four stores, each served by its own daemon:
+its writing in git-lex (gitlexd), its media in Pan (pand), its conversation
+transcripts in ravel (raveld), and its timeline in Horae (horaed). Syrinx is
+one port that answers questions about one squaddie across all four.
 
 - **Read-only.** Syrinx changes nothing anywhere. Squaddies write through each
   engine's own tool.
@@ -39,6 +39,7 @@ cargo build --release
 | `--gitlexd` | `SYRINX_GITLEXD` | `http://127.0.0.1:7880` |
 | `--pand` | `SYRINX_PAND` | `http://127.0.0.1:7401` |
 | `--raveld` | `SYRINX_RAVELD` | `http://127.0.0.1:7881` |
+| `--horaed` | `SYRINX_HORAED` | `http://127.0.0.1:1220` |
 | `--timeout` | | `30` seconds per question to one daemon |
 | `--identity-keys` | `SYRINX_IDENTITY_KEYS` | `~/.lex/identity/jwks.json` |
 
@@ -127,7 +128,7 @@ field in the body. The id in the path says whose store is being asked about.
 Syrinx refuses nobody for who they are yet: any identified caller, and
 any unidentified one, may ask about any squaddie's stores. It identifies
 the caller, shows it in every answer, and passes the header on unchanged to
-gitlexd, pand and raveld so each can check it for itself.
+gitlexd, pand, raveld and horaed so each can check it for itself.
 
 What is checked, in order: the signature type is Ed25519 and is not taken
 from the token; the token's key id selects one listed key; the signature
@@ -171,9 +172,9 @@ entry in `sources`, as `note`.
 | `GET` | `/openapi.json` | These routes described in OpenAPI 3.1, for any standard client or viewer (Swagger UI, Redoc, code generators) |
 | `GET` | `/whoami` | Who the caller is, as Syrinx sees it, and the stores listed for them |
 | | `/me/...` | The question routes below (`/me/{engine}/sparql`, `/me/query`, `/me/sparql`, `/me/turns-near-images`) for the caller's own stores. Needs a token |
-| `GET` | `/squad` | Every squaddie, and which engines hold a store for it |
+| `GET` | `/squad` | The members of the squad, and which engines hold a store for each. Nothing else is listed here |
 | `GET` | `/squad/{id}` | One squaddie |
-| `POST` | `/squad/{id}/{engine}/sparql` | One SPARQL question to one store. `{engine}` is `git-lex`, `pan` or `ravel` |
+| `POST` | `/squad/{id}/{engine}/sparql` | One SPARQL question to one store. `{engine}` is `git-lex`, `pan`, `ravel` or `horae` |
 | `POST` | `/squad/{id}/query` | One SPARQL question per engine, answered together |
 | `POST` | `/squad/{id}/sparql` | One SPARQL question with `SERVICE` blocks, one block per engine, joined by Syrinx (trial) |
 | `GET` | `/squad/{id}/turns-near-images` | Pan's newest images, each with ravel's conversation turns from within N minutes |

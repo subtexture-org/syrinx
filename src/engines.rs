@@ -1,4 +1,4 @@
-//! The three engines, seen from outside.
+//! The four engines, seen from outside.
 //!
 //! This is the only file that knows how each daemon spells its routes, its
 //! request body and its ids. Everything above it speaks one shape: "list your
@@ -20,16 +20,20 @@ pub enum Engine {
     Pan,
     #[serde(rename = "ravel")]
     Ravel,
+    /// Horae, the timeline (added 2026-11-20 at goodlux's request).
+    #[serde(rename = "horae")]
+    Horae,
 }
 
 impl Engine {
-    pub const ALL: [Engine; 3] = [Engine::GitLex, Engine::Pan, Engine::Ravel];
+    pub const ALL: [Engine; 4] = [Engine::GitLex, Engine::Pan, Engine::Ravel, Engine::Horae];
 
     pub fn name(self) -> &'static str {
         match self {
             Engine::GitLex => "git-lex",
             Engine::Pan => "pan",
             Engine::Ravel => "ravel",
+            Engine::Horae => "horae",
         }
     }
 
@@ -38,6 +42,7 @@ impl Engine {
             Engine::GitLex => "gitlexd",
             Engine::Pan => "pand",
             Engine::Ravel => "raveld",
+            Engine::Horae => "horaed",
         }
     }
 
@@ -60,6 +65,10 @@ pub struct StoreEntry {
     pub as_of: Option<Value>,
     /// The store's name as an address part (`m4xx`), when the daemon gives one.
     pub username: Option<String>,
+    /// The squad the store's owner belongs to, when the daemon gives one. A
+    /// store with a squad is a squaddie's; one without is something else (a
+    /// project, a shared repository, a test).
+    pub squad: Option<String>,
     /// Where every address in the store starts
     /// (`https://repolex.ai/7r1pl3f0rc3/m4xx/`), when the daemon gives it.
     pub root: Option<String>,
@@ -83,6 +92,7 @@ pub struct Engines {
     gitlexd: String,
     pand: String,
     raveld: String,
+    horaed: String,
     /// What the stores say about their named graphs. See src/graphs.rs.
     pub graphs: std::sync::Arc<crate::graphs::Graphs>,
     /// What the access check said about each read. See src/access.rs.
@@ -90,14 +100,14 @@ pub struct Engines {
 }
 
 impl Engines {
-    pub fn new(gitlexd: &str, pand: &str, raveld: &str, timeout: Duration) -> anyhow::Result<Self> {
+    pub fn new(gitlexd: &str, pand: &str, raveld: &str, horaed: &str, timeout: Duration) -> anyhow::Result<Self> {
         let http = reqwest::Client::builder()
             .timeout(timeout)
             .connect_timeout(Duration::from_secs(2))
             .no_proxy()
             .build()?;
         let trim = |s: &str| s.trim_end_matches('/').to_string();
-        Ok(Self { http, gitlexd: trim(gitlexd), pand: trim(pand), raveld: trim(raveld), graphs: Default::default(), watch: Default::default() })
+        Ok(Self { http, gitlexd: trim(gitlexd), pand: trim(pand), raveld: trim(raveld), horaed: trim(horaed), graphs: Default::default(), watch: Default::default() })
     }
 
     pub fn base(&self, e: Engine) -> &str {
@@ -105,6 +115,7 @@ impl Engines {
             Engine::GitLex => &self.gitlexd,
             Engine::Pan => &self.pand,
             Engine::Ravel => &self.raveld,
+            Engine::Horae => &self.horaed,
         }
     }
 
@@ -114,6 +125,7 @@ impl Engines {
             Engine::GitLex => "/souls",
             Engine::Pan => "/stores",
             Engine::Ravel => "/souls",
+            Engine::Horae => "/stores",
         };
         let url = format!("{}{}", self.base(e), path);
         let resp = self.http.get(&url).send().await.map_err(|err| down(e, &err))?;
@@ -125,15 +137,15 @@ impl Engines {
         if !status.is_success() {
             return Err(EngineError::Failed(format!("{} {path} returned {status}: {}", e.daemon(), error_text(&body))));
         }
-        // gitlexd wraps its list in {"souls": [...]}; the other two return a bare list.
+        // gitlexd wraps its list in {"souls": [...]}; the others return a bare list.
         let rows = match e {
             Engine::GitLex => body.get("souls").and_then(Value::as_array),
-            Engine::Pan | Engine::Ravel => body.as_array(),
+            Engine::Pan | Engine::Ravel | Engine::Horae => body.as_array(),
         }
         .ok_or_else(|| EngineError::Failed(format!("{} {path} returned an unexpected shape", e.daemon())))?;
         let id_key = match e {
             Engine::GitLex => "genesis",
-            Engine::Pan | Engine::Ravel => "id",
+            Engine::Pan | Engine::Ravel | Engine::Horae => "id",
         };
         let mut out = Vec::new();
         for row in rows {
@@ -149,18 +161,19 @@ impl Engines {
             let as_of = match e {
                 Engine::GitLex => pick(&["synced_to", "syncing", "last_error"]),
                 Engine::Ravel => pick(&["last_sync", "last_error"]),
-                Engine::Pan => None,
+                Engine::Pan | Engine::Horae => None,
             };
-            // Only gitlexd gives these (since 2026-11-19). pand's list also has
-            // a field called "root", and there it is the store's folder on
-            // disk, not an address, so the field is read per daemon and never
-            // by name alone.
+            // gitlexd and horaed give these. The daemons do not agree on the
+            // field: gitlexd calls the address "root"; horaed calls it "base",
+            // and its "root" is the store's folder on disk, as pand's is. So
+            // the field is read per daemon and never by name alone.
             let text = |key: &str| row.get(key).and_then(Value::as_str).filter(|v| !v.is_empty()).map(str::to_string);
-            let (username, root) = match e {
-                Engine::GitLex => (text("username"), text("root")),
-                Engine::Pan | Engine::Ravel => (None, None),
+            let (username, root, squad) = match e {
+                Engine::GitLex => (text("username"), text("root"), text("squad")),
+                Engine::Horae => (text("username"), text("base"), None),
+                Engine::Pan | Engine::Ravel => (None, None, None),
             };
-            out.push(StoreEntry { id: id.to_ascii_lowercase(), name, as_of, username, root });
+            out.push(StoreEntry { id: id.to_ascii_lowercase(), name, as_of, username, root, squad });
         }
         Ok(out)
     }
@@ -186,7 +199,7 @@ impl Engines {
             // The standard route, the same as pand's (raveld 0.9.12,
             // 2026-11-19). Before that raveld took only a JSON body on a
             // route of its own, and Syrinx carried a special case for it.
-            Engine::Ravel => self
+            Engine::Ravel | Engine::Horae => self
                 .http
                 .post(format!("{base}/stores/{store_id}/sparql"))
                 .header("content-type", "application/sparql-query")

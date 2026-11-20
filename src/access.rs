@@ -266,7 +266,7 @@ mod tests {
             id: "b5f080".into(),
             genesis: Some("b5f080aa".into()),
             name: None,
-            username: Some("m4xx".into()),
+            username: Some("m4xx".into()), squad: None,
             roots: [(Engine::GitLex, "https://repolex.ai/7r1pl3f0rc3/m4xx/".to_string())].into(),
             stores: Default::default(),
             as_of: Default::default(),

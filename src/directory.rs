@@ -1,6 +1,6 @@
 //! The directory: which squaddies exist, and which engines hold a store for each.
 //!
-//! Syrinx keeps no list of its own. On every request it asks the three
+//! Syrinx keeps no list of its own. On every request it asks the four
 //! daemons what they serve and lines the answers up by the first six
 //! characters of the squaddie's first-commit id, which is the one spelling all
 //! three share. Nothing is cached and nothing is written.
@@ -25,6 +25,9 @@ pub struct Squaddie {
     /// The squaddie's name as it stands in addresses (`m4xx`): one lowercase
     /// word, never all hexadecimal. Accepted wherever an id is.
     pub username: Option<String>,
+    /// The squad this one belongs to, as gitlexd reports it. None: not a
+    /// squaddie (a project, a shared repository, a test).
+    pub squad: Option<String>,
     /// Engine name -> where every address in that store starts, for the
     /// engines whose daemon says. A store that has not moved to an address
     /// with its squad and name in it reports `https://repolex.ai/`.
@@ -75,14 +78,15 @@ impl Squaddie {
 
 impl Directory {
     pub async fn load(engines: &Engines) -> Directory {
-        let (lex, pan, ravel) = tokio::join!(
+        let (lex, pan, ravel, horae) = tokio::join!(
             engines.list(Engine::GitLex),
             engines.list(Engine::Pan),
-            engines.list(Engine::Ravel)
+            engines.list(Engine::Ravel),
+            engines.list(Engine::Horae)
         );
         let mut dir = Directory { squaddies: BTreeMap::new(), engines: BTreeMap::new(), collisions: BTreeSet::new() };
         // gitlexd first: it is the one that knows full ids and names.
-        for (engine, listed) in [(Engine::GitLex, lex), (Engine::Pan, pan), (Engine::Ravel, ravel)] {
+        for (engine, listed) in [(Engine::GitLex, lex), (Engine::Pan, pan), (Engine::Ravel, ravel), (Engine::Horae, horae)] {
             let mut state = EngineState {
                 daemon: engine.daemon(),
                 address: engines.base(engine).to_string(),
@@ -94,12 +98,15 @@ impl Directory {
                 Ok(entries) => {
                     state.stores = entries.len();
                     for entry in entries {
-                        let (username, root) = (entry.username.clone(), entry.root.clone());
+                        let (username, root, squad) = (entry.username.clone(), entry.root.clone(), entry.squad.clone());
                         let short = entry.id.get(..SHORT).map(str::to_string);
                         dir.add(engine, entry.id, entry.name, entry.as_of);
                         if let Some(squaddie) = short.and_then(|s| dir.squaddies.get_mut(&s)) {
                             if squaddie.username.is_none() {
                                 squaddie.username = username;
+                            }
+                            if squaddie.squad.is_none() {
+                                squaddie.squad = squad;
                             }
                             if let Some(root) = root {
                                 squaddie.roots.entry(engine).or_insert(root);
@@ -131,6 +138,7 @@ impl Directory {
             genesis: None,
             name: None,
             username: None,
+            squad: None,
             roots: BTreeMap::new(),
             stores: BTreeMap::new(),
             as_of: BTreeMap::new(),
@@ -162,6 +170,14 @@ impl Directory {
         self.engines.values().filter(|s| !s.up).map(|s| s.daemon).collect()
     }
 
+    /// The members of a squad, and nothing else (goodlux, 2026-11-20: a
+    /// list called squad holds squad members only).
+    pub fn squad(&self) -> Vec<&Squaddie> {
+        self.listed().into_iter().filter(|a| a.squad.is_some()).collect()
+    }
+
+    /// Everything the daemons list that can be routed to: squaddies and the
+    /// stores that belong to no squad.
     pub fn listed(&self) -> Vec<&Squaddie> {
         self.squaddies.values().filter(|a| !self.collisions.contains(&a.id)).collect()
     }

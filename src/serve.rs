@@ -161,7 +161,8 @@ async fn health(State(engines): State<Shared>, Extension(identity): Extension<Ar
         "ok": true,
         "version": env!("CARGO_PKG_VERSION"),
         "identity": identity.status(),
-        "squaddies": dir.listed().len(),
+        "squaddies": dir.squad().len(),
+        "other_stores": dir.listed().len() - dir.squad().len(),
         "engines": dir.engines,
         "graphs": engines.graphs.status(),
         "access": engines.watch.status(),
@@ -184,7 +185,7 @@ async fn whoami(State(engines): State<Shared>, Extension(caller): Extension<Call
 
 async fn squad(State(engines): State<Shared>) -> Json<Value> {
     let dir = Directory::load(&engines).await;
-    Json(json!({ "squad": dir.listed(), "engines": dir.engines }))
+    Json(json!({ "squad": dir.squad(), "engines": dir.engines }))
 }
 
 async fn squaddie(State(engines): State<Shared>, Path(id): Path<String>) -> Response {
@@ -670,10 +671,11 @@ pub async fn serve(bind: &str, port: u16, engines: Engines, identity: Identity, 
     }
     let listener = tokio::net::TcpListener::bind(&addr).await?;
     tracing::info!(
-        "syrinx listening on http://{addr}; gitlexd {}, pand {}, raveld {}",
+        "syrinx listening on http://{addr}; gitlexd {}, pand {}, raveld {}, horaed {}",
         engines.base(Engine::GitLex),
         engines.base(Engine::Pan),
-        engines.base(Engine::Ravel)
+        engines.base(Engine::Ravel),
+        engines.base(Engine::Horae)
     );
     axum::serve(listener, router(engines, identity))
         .with_graceful_shutdown(async {
