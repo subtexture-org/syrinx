@@ -130,7 +130,7 @@ impl Engines {
             // (goodlux, 2026-11-20).
             Engine::Pan => "/pan/stores",
             Engine::Ravel => "/ravel/stores",
-            Engine::Horae => "/stores",
+            Engine::Horae => "/horae/stores",
         };
         // gitlexd is moving to the stack-wide shape (/git-lex/stores) in one
         // step, with no period on both. Syrinx asks the new route first and
@@ -171,7 +171,7 @@ impl Engines {
             // its name ("store"), and "org/store" is what goes back in its
             // URL. A row with neither is a store nobody can ask; skipped.
             let pan_id = match e {
-                Engine::Pan | Engine::Ravel => match (row.get("org").and_then(Value::as_str), row.get("store").and_then(Value::as_str)) {
+                Engine::Pan | Engine::Ravel | Engine::Horae => match (row.get("org").and_then(Value::as_str), row.get("store").and_then(Value::as_str)) {
                     (Some(org), Some(store)) => Some(format!("{org}/{store}")),
                     _ => continue,
                 },
@@ -201,7 +201,8 @@ impl Engines {
             let as_of = match e {
                 Engine::GitLex => pick(&["synced_to", "syncing", "last_error"]),
                 Engine::Ravel => pick(&["last_sync", "last_error"]),
-                Engine::Pan | Engine::Horae => None,
+                Engine::Horae => row.get("as_of").cloned().filter(|v| !v.is_null()),
+                Engine::Pan => None,
             };
             // gitlexd and horaed give these. The daemons do not agree on the
             // field: gitlexd calls the address "root"; horaed calls it "base",
@@ -213,7 +214,7 @@ impl Engines {
                 Engine::GitLex if new_lex => (text("store").or_else(|| text("username")), text("base"), text("org").or_else(|| text("squad"))),
                 Engine::GitLex => (text("username"), text("root"), text("squad")),
                 Engine::Ravel => (text("store"), text("root"), text("org")),
-                Engine::Horae => (text("username"), text("base"), None),
+                Engine::Horae => (text("store"), text("base"), text("org")),
                 Engine::Pan => (text("store"), None, text("org")),
             };
             // The folder has two names too: "path" from gitlexd and raveld,
@@ -223,7 +224,7 @@ impl Engines {
             let folder = match e {
                 Engine::GitLex if new_lex => text("folder"),
                 Engine::GitLex | Engine::Ravel => text("path"),
-                Engine::Horae => text("root"),
+                Engine::Horae => text("folder"),
                 Engine::Pan => None,
             };
             out.push(StoreEntry { id: id.to_ascii_lowercase(), name, as_of, username, root, squad, folder });
@@ -277,7 +278,7 @@ impl Engines {
                 .body(query.to_string()),
             Engine::Horae => self
                 .http
-                .post(format!("{base}/stores/{store_id}/sparql"))
+                .post(format!("{base}/horae/{store_id}/sparql"))
                 .header("content-type", "application/sparql-query")
                 .body(query.to_string()),
         };
