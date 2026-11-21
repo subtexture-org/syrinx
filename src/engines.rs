@@ -46,6 +46,18 @@ impl Engine {
         }
     }
 
+    /// How a person starts this daemon, and where it writes its log, in
+    /// words that can be read out as they stand. From each daemon's own
+    /// help text on 2026-11-21.
+    pub fn how_to_start(self) -> &'static str {
+        match self {
+            Engine::GitLex => "Start it with: gitlexd start",
+            Engine::Pan => "Start it with: pand",
+            Engine::Ravel => "Start it with any ravel command, such as: ravel status. Its log is ~/.config/ravel/raveld.log",
+            Engine::Horae => "Start it with: target/release/horaed, run from the horae2 repository folder",
+        }
+    }
+
     pub fn parse(s: &str) -> Option<Engine> {
         Engine::ALL.into_iter().find(|e| e.name() == s)
     }
@@ -100,6 +112,8 @@ pub struct Engines {
     pub graphs: std::sync::Arc<crate::graphs::Graphs>,
     /// What the access check said about each read. See src/access.rs.
     pub watch: std::sync::Arc<crate::access::Watch>,
+    /// How long a daemon is given to answer.
+    timeout: Duration,
 }
 
 impl Engines {
@@ -110,7 +124,7 @@ impl Engines {
             .no_proxy()
             .build()?;
         let trim = |s: &str| s.trim_end_matches('/').to_string();
-        Ok(Self { http, gitlexd: trim(gitlexd), pand: trim(pand), raveld: trim(raveld), horaed: trim(horaed), graphs: Default::default(), watch: Default::default() })
+        Ok(Self { http, gitlexd: trim(gitlexd), pand: trim(pand), raveld: trim(raveld), horaed: trim(horaed), graphs: Default::default(), watch: Default::default(), timeout })
     }
 
     pub fn base(&self, e: Engine) -> &str {
@@ -120,6 +134,12 @@ impl Engines {
             Engine::Ravel => &self.raveld,
             Engine::Horae => &self.horaed,
         }
+    }
+
+    /// A daemon gave no answer. Say which one, on which address, whether
+    /// it is stopped or only slow, and what to do about it.
+    fn down(&self, e: Engine, err: &reqwest::Error) -> EngineError {
+        EngineError::Down(down_message(e, self.base(e), kind_of(err), self.timeout))
     }
 
     /// Ask one daemon which stores it serves.
@@ -138,14 +158,14 @@ impl Engines {
         let mut path = path;
         let mut new_lex = false;
         if e == Engine::GitLex {
-            let probe = self.http.get(format!("{}/git-lex/stores", self.base(e))).send().await.map_err(|err| down(e, &err))?;
+            let probe = self.http.get(format!("{}/git-lex/stores", self.base(e))).send().await.map_err(|err| self.down(e, &err))?;
             if probe.status().is_success() {
                 path = "/git-lex/stores";
                 new_lex = true;
             }
         }
         let url = format!("{}{}", self.base(e), path);
-        let resp = self.http.get(&url).send().await.map_err(|err| down(e, &err))?;
+        let resp = self.http.get(&url).send().await.map_err(|err| self.down(e, &err))?;
         let status = resp.status();
         let body: Value = resp
             .json()
@@ -241,7 +261,7 @@ impl Engines {
                 req = req.header(name, v.as_bytes());
             }
         }
-        req.send().await.map_err(|err| down(e, &err))
+        req.send().await.map_err(|err| self.down(e, &err))
     }
 
     /// Run one SPARQL question on one store. `store_id` is the id that
@@ -288,7 +308,7 @@ impl Engines {
             Some(a) => req.header("authorization", a),
             None => req,
         };
-        let resp = req.send().await.map_err(|err| down(e, &err))?;
+        let resp = req.send().await.map_err(|err| self.down(e, &err))?;
         let status = resp.status();
         let ctype = resp
             .headers()
@@ -313,20 +333,56 @@ impl Engines {
         Err(match status.as_u16() {
             404 => EngineError::NoStore(msg),
             400 => EngineError::BadQuery(msg),
+            // The daemon is up and said, in its own words, that it cannot
+            // take this now (raveld: too many queries on one store, or one
+            // query past its time). Its words go through as they are, and
+            // so does the 503.
+            503 => EngineError::Down(format!("{} is running and answered that it is busy: {msg}", e.daemon())),
             code => EngineError::Failed(format!("{} returned {code}: {msg}", e.daemon())),
         })
     }
 }
 
-fn down(e: Engine, err: &reqwest::Error) -> EngineError {
-    let why = if err.is_timeout() {
-        "timed out"
-    } else if err.is_connect() {
-        "is not answering"
+/// Why a daemon gave no answer.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum NoAnswer {
+    /// Nothing is listening on its address: it is not running.
+    Stopped,
+    /// It took the connection and did not answer in time.
+    Slow,
+    /// The connection broke part way.
+    Broke,
+}
+
+fn kind_of(err: &reqwest::Error) -> NoAnswer {
+    // A refused connection is a connect error. A connect that hangs is
+    // both a connect error and a timeout; nothing answered, so it counts
+    // as stopped.
+    if err.is_connect() {
+        NoAnswer::Stopped
+    } else if err.is_timeout() {
+        NoAnswer::Slow
     } else {
-        "failed"
-    };
-    EngineError::Down(format!("{} {why}", e.daemon()))
+        NoAnswer::Broke
+    }
+}
+
+pub fn down_message(e: Engine, address: &str, kind: NoAnswer, timeout: Duration) -> String {
+    let (d, app) = (e.daemon(), e.name());
+    match kind {
+        NoAnswer::Stopped => format!(
+            "{d} (the {app} daemon, at {address}) is not running: nothing is listening there. {}.",
+            e.how_to_start()
+        ),
+        NoAnswer::Slow => format!(
+            "{d} (the {app} daemon, at {address}) is running but slow: it took the request and did not answer within {} seconds. It does not need starting. Ask again, or ask a smaller question.",
+            timeout.as_secs()
+        ),
+        NoAnswer::Broke => format!(
+            "{d} (the {app} daemon, at {address}) dropped the connection before answering. If it has stopped: {}.",
+            e.how_to_start()
+        ),
+    }
 }
 
 fn error_text(v: &Value) -> String {
@@ -338,6 +394,20 @@ fn error_text(v: &Value) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_silent_daemon_is_named_with_its_state_and_how_to_start_it() {
+        use super::{down_message, Engine, NoAnswer};
+        let t = std::time::Duration::from_secs(60);
+        for e in Engine::ALL {
+            let stopped = down_message(e, "http://127.0.0.1:1", NoAnswer::Stopped, t);
+            assert!(stopped.contains(e.daemon()) && stopped.contains("http://127.0.0.1:1"));
+            assert!(stopped.contains("is not running") && stopped.contains("Start it with"));
+            let slow = down_message(e, "http://127.0.0.1:1", NoAnswer::Slow, t);
+            assert!(slow.contains("running but slow") && slow.contains("60 seconds"));
+            assert!(!slow.contains("Start it with"));
+        }
+    }
+
     use super::*;
 
     #[test]
