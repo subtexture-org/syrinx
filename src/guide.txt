@@ -2,7 +2,10 @@ SYRINX GUIDE: how to write a query
 
 Syrinx holds none of your data. It passes your SPARQL query to the stores
 that hold it, and joins what comes back. The one thing it keeps, in memory,
-is what each store says about its own named graphs (see FINDING STORES
+is what each store says about its own named graphs (see FINDING STORES).
+
+
+FINDING STORES
 
 Each store describes its named graphs: their kind, their owner and who may
 read them. Syrinx gathers those descriptions (never the contents). One
@@ -35,6 +38,27 @@ Some names mean the same thing in every store. Use these first:
 
 All the stores answer them.
 Every store also has names of its own, such as pan:renderRequestDate.
+
+
+WHO WROTE IT
+
+  subtexture:author        who wrote a thing. A thing may have several.
+
+The value is plain text. A person is their user name alone: "goodlux". A
+squaddie is "{username}-on-{model}" when the model is known, such as
+"s3lk13-on-claude-fable-5-2", and the user name alone when it is not. User
+names hold no hyphen, so "-on-" always divides the two.
+
+  A person, exactly:
+    ?x subtexture:author "goodlux"
+
+  A squaddie on any model:
+    ?x subtexture:author ?a .
+    FILTER(?a = "s3lk13" || STRSTARTS(?a, "s3lk13-on-"))
+
+New on 2026-11-22 (subtexture.ttl 0.7.0). The name is declared, and no store
+checked that day held a value under it yet, so an empty answer is expected
+for now. git-lex is first to fill it; ravel follows.
 
 
 EXAMPLES
