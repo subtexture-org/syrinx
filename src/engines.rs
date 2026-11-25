@@ -23,10 +23,14 @@ pub enum Engine {
     /// Horae, the timeline (added 2026-11-20 at goodlux's request).
     #[serde(rename = "horae")]
     Horae,
+    /// Punctum, the scores given to images (added 2026-11-24; goodlux
+    /// asked its owner to have it wired in).
+    #[serde(rename = "punctum")]
+    Punctum,
 }
 
 impl Engine {
-    pub const ALL: [Engine; 4] = [Engine::GitLex, Engine::Pan, Engine::Ravel, Engine::Horae];
+    pub const ALL: [Engine; 5] = [Engine::GitLex, Engine::Pan, Engine::Ravel, Engine::Horae, Engine::Punctum];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -34,6 +38,7 @@ impl Engine {
             Engine::Pan => "pan",
             Engine::Ravel => "ravel",
             Engine::Horae => "horae",
+            Engine::Punctum => "punctum",
         }
     }
 
@@ -43,6 +48,7 @@ impl Engine {
             Engine::Pan => "pand",
             Engine::Ravel => "raveld",
             Engine::Horae => "horaed",
+            Engine::Punctum => "punctumd",
         }
     }
 
@@ -55,6 +61,7 @@ impl Engine {
             Engine::Pan => "Start it with: pand",
             Engine::Ravel => "Start it with any ravel command, such as: ravel status. Its log is ~/.config/ravel/raveld.log",
             Engine::Horae => "Start it with: target/release/horaed, run from the horae2 repository folder",
+            Engine::Punctum => "Start it with: cargo run --bin punctum -- start, run from the punctum repository folder",
         }
     }
 
@@ -108,6 +115,7 @@ pub struct Engines {
     pand: String,
     raveld: String,
     horaed: String,
+    punctumd: String,
     /// What the stores say about their named graphs. See src/graphs.rs.
     pub graphs: std::sync::Arc<crate::graphs::Graphs>,
     /// What the access check said about each read. See src/access.rs.
@@ -117,14 +125,14 @@ pub struct Engines {
 }
 
 impl Engines {
-    pub fn new(gitlexd: &str, pand: &str, raveld: &str, horaed: &str, timeout: Duration) -> anyhow::Result<Self> {
+    pub fn new(gitlexd: &str, pand: &str, raveld: &str, horaed: &str, punctumd: &str, timeout: Duration) -> anyhow::Result<Self> {
         let http = reqwest::Client::builder()
             .timeout(timeout)
             .connect_timeout(Duration::from_secs(2))
             .no_proxy()
             .build()?;
         let trim = |s: &str| s.trim_end_matches('/').to_string();
-        Ok(Self { http, gitlexd: trim(gitlexd), pand: trim(pand), raveld: trim(raveld), horaed: trim(horaed), graphs: Default::default(), watch: Default::default(), timeout })
+        Ok(Self { http, gitlexd: trim(gitlexd), pand: trim(pand), raveld: trim(raveld), horaed: trim(horaed), punctumd: trim(punctumd), graphs: Default::default(), watch: Default::default(), timeout })
     }
 
     pub fn base(&self, e: Engine) -> &str {
@@ -133,6 +141,7 @@ impl Engines {
             Engine::Pan => &self.pand,
             Engine::Ravel => &self.raveld,
             Engine::Horae => &self.horaed,
+            Engine::Punctum => &self.punctumd,
         }
     }
 
@@ -151,6 +160,7 @@ impl Engines {
             Engine::Pan => "/pan/stores",
             Engine::Ravel => "/ravel/stores",
             Engine::Horae => "/horae/stores",
+            Engine::Punctum => "/punctum/stores",
         };
         // gitlexd is moving to the stack-wide shape (/git-lex/stores) in one
         // step, with no period on both. Syrinx asks the new route first and
@@ -178,12 +188,12 @@ impl Engines {
         let rows = match e {
             Engine::GitLex if new_lex => body.get("stores").and_then(Value::as_array),
             Engine::GitLex => body.get("souls").and_then(Value::as_array),
-            Engine::Pan | Engine::Ravel | Engine::Horae => body.as_array(),
+            Engine::Pan | Engine::Ravel | Engine::Horae | Engine::Punctum => body.as_array(),
         }
         .ok_or_else(|| EngineError::Failed(format!("{} {path} returned an unexpected shape", e.daemon())))?;
         let id_key = match e {
             Engine::GitLex => "genesis",
-            Engine::Pan | Engine::Ravel | Engine::Horae => "id",
+            Engine::Pan | Engine::Ravel | Engine::Horae | Engine::Punctum => "id",
         };
         let mut out = Vec::new();
         for row in rows {
@@ -191,7 +201,7 @@ impl Engines {
             // its name ("store"), and "org/store" is what goes back in its
             // URL. A row with neither is a store nobody can ask; skipped.
             let pan_id = match e {
-                Engine::Pan | Engine::Ravel | Engine::Horae => match (row.get("org").and_then(Value::as_str), row.get("store").and_then(Value::as_str)) {
+                Engine::Pan | Engine::Ravel | Engine::Horae | Engine::Punctum => match (row.get("org").and_then(Value::as_str), row.get("store").and_then(Value::as_str)) {
                     (Some(org), Some(store)) => Some(format!("{org}/{store}")),
                     _ => continue,
                 },
@@ -221,7 +231,7 @@ impl Engines {
             let as_of = match e {
                 Engine::GitLex => pick(&["synced_to", "syncing", "last_error"]),
                 Engine::Ravel => pick(&["last_sync", "last_error"]),
-                Engine::Horae => row.get("as_of").cloned().filter(|v| !v.is_null()),
+                Engine::Horae | Engine::Punctum => row.get("as_of").cloned().filter(|v| !v.is_null()),
                 Engine::Pan => None,
             };
             // gitlexd and horaed give these. The daemons do not agree on the
@@ -234,7 +244,7 @@ impl Engines {
                 Engine::GitLex if new_lex => (text("store").or_else(|| text("username")), text("base"), text("org").or_else(|| text("squad"))),
                 Engine::GitLex => (text("username"), text("root"), text("squad")),
                 Engine::Ravel => (text("store"), text("root"), text("org")),
-                Engine::Horae => (text("store"), text("base"), text("org")),
+                Engine::Horae | Engine::Punctum => (text("store"), text("base"), text("org")),
                 Engine::Pan => (text("store"), None, text("org")),
             };
             // The folder has two names too: "path" from gitlexd and raveld,
@@ -244,7 +254,7 @@ impl Engines {
             let folder = match e {
                 Engine::GitLex if new_lex => text("folder"),
                 Engine::GitLex | Engine::Ravel => text("path"),
-                Engine::Horae => text("folder"),
+                Engine::Horae | Engine::Punctum => text("folder"),
                 Engine::Pan => None,
             };
             out.push(StoreEntry { id: id.to_ascii_lowercase(), name, as_of, username, root, squad, folder });
@@ -296,9 +306,9 @@ impl Engines {
                 .post(format!("{base}/ravel/{store_id}/sparql"))
                 .header("content-type", "application/sparql-query")
                 .body(query.to_string()),
-            Engine::Horae => self
+            Engine::Horae | Engine::Punctum => self
                 .http
-                .post(format!("{base}/horae/{store_id}/sparql"))
+                .post(format!("{base}/{}/{store_id}/sparql", e.name()))
                 .header("content-type", "application/sparql-query")
                 .body(query.to_string()),
         };

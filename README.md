@@ -4,7 +4,7 @@ One address for the [Subtexture](https://github.com/repolex-ai/subtexture) stack
 
 A squaddie's data lives in up to four stores, each served by its own daemon:
 its writing in git-lex (gitlexd), its media in Pan (pand), its conversation
-transcripts in ravel (raveld), and its timeline in Horae (horaed). Syrinx is
+transcripts in ravel (raveld), its timeline in Horae (horaed), and the scores given to its images in Punctum (punctumd). Syrinx is
 one port that answers questions about one squaddie across all four.
 
 - **Read-only.** Syrinx changes nothing anywhere. Squaddies write through each
@@ -40,6 +40,7 @@ cargo build --release
 | `--pand` | `SYRINX_PAND` | `http://127.0.0.1:7401` |
 | `--raveld` | `SYRINX_RAVELD` | `http://127.0.0.1:7881` |
 | `--horaed` | `SYRINX_HORAED` | `http://127.0.0.1:1220` |
+| `--punctumd` | `SYRINX_PUNCTUMD` | `http://127.0.0.1:7406` |
 | `--timeout` | | `30` seconds per question to one daemon |
 | `--identity-keys` | `SYRINX_IDENTITY_KEYS` | `~/.lex/identity/jwks.json` |
 
@@ -115,7 +116,7 @@ field in the body. The name in the path says whose store is being asked about.
 Syrinx refuses nobody for who they are yet: any identified caller, and
 any unidentified one, may ask about any squaddie's stores. It identifies
 the caller, shows it in every answer, and passes the header on unchanged to
-gitlexd, pand, raveld and horaed so each can check it for itself.
+gitlexd, pand, raveld, horaed and punctumd so each can check it for itself.
 
 What is checked, in order: the signature type is Ed25519 and is not taken
 from the token; the token's key id selects one listed key; the signature
@@ -155,7 +156,7 @@ own port. The shape is the same across the stack:
 /{app}/{squad}/{name}/...        /pan/7r1pl3f0rc3/s3lk13/sparql
 ```
 
-`{app}` is `git-lex`, `pan`, `ravel` or `horae`. `{squad}` and `{name}` are the
+`{app}` is `git-lex`, `pan`, `ravel`, `horae` or `punctum`. `{squad}` and `{name}` are the
 names on record. So a client needs one port, 7405, and can still go straight
 to a daemon with the same path.
 

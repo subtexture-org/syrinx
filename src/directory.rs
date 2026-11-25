@@ -116,15 +116,16 @@ impl Squaddie {
 
 impl Directory {
     pub async fn load(engines: &Engines) -> Directory {
-        let (lex, pan, ravel, horae) = tokio::join!(
+        let (lex, pan, ravel, horae, punctum) = tokio::join!(
             engines.list(Engine::GitLex),
             engines.list(Engine::Pan),
             engines.list(Engine::Ravel),
-            engines.list(Engine::Horae)
+            engines.list(Engine::Horae),
+            engines.list(Engine::Punctum)
         );
         let mut dir = Directory { squaddies: BTreeMap::new(), engines: BTreeMap::new(), collisions: BTreeSet::new() };
         // gitlexd first: it is the one that lists everybody.
-        for (engine, listed) in [(Engine::GitLex, lex), (Engine::Pan, pan), (Engine::Ravel, ravel), (Engine::Horae, horae)] {
+        for (engine, listed) in [(Engine::GitLex, lex), (Engine::Pan, pan), (Engine::Ravel, ravel), (Engine::Horae, horae), (Engine::Punctum, punctum)] {
             let mut state = EngineState {
                 daemon: engine.daemon(),
                 address: engines.base(engine).to_string(),

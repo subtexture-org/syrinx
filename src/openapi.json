@@ -2,12 +2,12 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Syrinx",
-    "version": "0.19.1",
+    "version": "0.20.0",
     "license": {
       "name": "Apache-2.0",
       "identifier": "Apache-2.0"
     },
-    "description": "One address for the Subtexture stack. Asks gitlexd, pand, raveld and horaed. The paths under an app's name (`/pan/...`, `/ravel/...`, `/git-lex/...`, `/horae/...`) are the same ones that daemon answers on its own port: a SPARQL query (`POST /{app}/{squad}/{name}/sparql`) and anything that reads (`GET`) are passed to the daemon and its answer passed back as it is. Requests that change something are not passed on. `POST /syrinx/{squad}/{name}/sparql` is Syrinx's own: one query with SERVICE blocks, joined across stores. A squaddie is named by squad and user name, never by a first-commit id. A squaddie may prove who it is with `Authorization: Bearer <token>`, the token `git lex identity token` prints; the header is passed on to each daemon."
+    "description": "One address for the Subtexture stack. Asks gitlexd, pand, raveld, horaed and punctumd. The paths under an app's name (`/pan/...`, `/ravel/...`, `/git-lex/...`, `/horae/...`, `/punctum/...`) are the same ones that daemon answers on its own port: a SPARQL query (`POST /{app}/{squad}/{name}/sparql`) and anything that reads (`GET`) are passed to the daemon and its answer passed back as it is. Requests that change something are not passed on. `POST /syrinx/{squad}/{name}/sparql` is Syrinx's own: one query with SERVICE blocks, joined across stores. A squaddie is named by squad and user name, never by a first-commit id. A squaddie may prove who it is with `Authorization: Bearer <token>`, the token `git lex identity token` prints; the header is passed on to each daemon."
   },
   "servers": [
     {
@@ -271,7 +271,8 @@
                 "git-lex",
                 "pan",
                 "ravel",
-                "horae"
+                "horae",
+                "punctum"
               ]
             },
             "description": "The app that holds the store."
@@ -342,7 +343,8 @@
                 "git-lex",
                 "pan",
                 "ravel",
-                "horae"
+                "horae",
+                "punctum"
               ]
             },
             "description": "The app that holds the store."
@@ -640,7 +642,8 @@
               "git-lex",
               "pan",
               "ravel",
-              "horae"
+              "horae",
+              "punctum"
             ]
           },
           "status": {

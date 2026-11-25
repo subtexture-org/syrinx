@@ -50,7 +50,7 @@ pub struct Ontology {
     pub status: Value,
 }
 
-const STACK: [&str; 5] = ["subtexture", "git-lex", "pan", "ravel", "horae"];
+const STACK: [&str; 6] = ["subtexture", "git-lex", "pan", "ravel", "horae", "punctum"];
 
 #[derive(Default)]
 pub struct Graphs {

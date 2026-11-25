@@ -226,7 +226,7 @@ async fn pass_through(
     body: String,
 ) -> Response {
     let Some(engine) = Engine::parse(&app) else {
-        return err(StatusCode::NOT_FOUND, format!("no app is called {app:?}. The apps are git-lex, pan, ravel and horae, and the route is /{{app}}/{{squad}}/{{name}}/sparql"));
+        return err(StatusCode::NOT_FOUND, format!("no app is called {app:?}. The apps are git-lex, pan, ravel, horae and punctum, and the route is /{{app}}/{{squad}}/{{name}}/sparql"));
     };
     // SPARQL 1.1 Protocol: the query is the body, or ?query= on a GET.
     let query = match params.get("query") {
@@ -473,11 +473,12 @@ pub async fn serve(bind: &str, port: u16, engines: Engines, identity: Identity, 
     }
     let listener = tokio::net::TcpListener::bind(&addr).await?;
     tracing::info!(
-        "syrinx listening on http://{addr}; gitlexd {}, pand {}, raveld {}, horaed {}",
+        "syrinx listening on http://{addr}; gitlexd {}, pand {}, raveld {}, horaed {}, punctumd {}",
         engines.base(Engine::GitLex),
         engines.base(Engine::Pan),
         engines.base(Engine::Ravel),
-        engines.base(Engine::Horae)
+        engines.base(Engine::Horae),
+        engines.base(Engine::Punctum)
     );
     axum::serve(listener, router(engines, identity))
         .with_graceful_shutdown(async {

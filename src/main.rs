@@ -11,7 +11,7 @@ mod graphs;
 mod serve;
 
 #[derive(Parser)]
-#[command(name = "syrinx", version, about = "One address for the subtexture stack: asks gitlexd, pand, raveld and horaed about one squaddie. Read-only.")]
+#[command(name = "syrinx", version, about = "One address for the subtexture stack: asks gitlexd, pand, raveld, horaed and punctumd about one squaddie. Read-only.")]
 struct Cli {
     #[command(subcommand)]
     command: Commands,
@@ -31,6 +31,9 @@ struct Daemons {
     /// Where horaed listens
     #[arg(long, env = "SYRINX_HORAED", default_value = "http://127.0.0.1:1220")]
     horaed: String,
+    /// Where punctumd listens
+    #[arg(long, env = "SYRINX_PUNCTUMD", default_value = "http://127.0.0.1:7406")]
+    punctumd: String,
     /// Seconds to wait for one daemon to answer one question
     #[arg(long, default_value = "30")]
     timeout: u64,
@@ -38,7 +41,7 @@ struct Daemons {
 
 impl Daemons {
     fn engines(&self) -> anyhow::Result<engines::Engines> {
-        engines::Engines::new(&self.gitlexd, &self.pand, &self.raveld, &self.horaed, Duration::from_secs(self.timeout))
+        engines::Engines::new(&self.gitlexd, &self.pand, &self.raveld, &self.horaed, &self.punctumd, Duration::from_secs(self.timeout))
     }
 }
 
@@ -62,7 +65,7 @@ enum Commands {
         #[arg(long, env = "SYRINX_GRAPHS_FROM", value_delimiter = ',', default_value = "all")]
         graphs_from: Vec<String>,
         /// A folder holding the stack's ontologies as <name>/<name>.ttl
-        /// (subtexture, git-lex, pan, ravel, horae). With it, a question
+        /// (subtexture, git-lex, pan, ravel, horae, punctum). With it, a question
         /// about the stores' graphs may use the shared subtexture: names.
         #[arg(long, env = "SYRINX_ONTOLOGIES")]
         ontologies: Option<std::path::PathBuf>,
@@ -88,7 +91,7 @@ enum Commands {
         /// [<name>] "<sparql>"
         #[arg(num_args = 1..=2, required = true, value_name = "[NAME] SPARQL")]
         args: Vec<String>,
-        /// Send the text to one store as written: git-lex, pan, ravel or horae
+        /// Send the text to one store as written: git-lex, pan, ravel, horae or punctum
         #[arg(long)]
         engine: Option<String>,
         /// Print the rows as W3C SPARQL JSON results instead of tab-separated lines
@@ -147,12 +150,13 @@ fn main() -> anyhow::Result<()> {
             for a in dir.squad() {
                 let has = |e| if a.stores.contains_key(&e) { "yes" } else { "-" };
                 println!(
-                    "{:<12}  git-lex:{:<3}  pan:{:<3}  ravel:{:<3}  horae:{:<3}",
+                    "{:<12}  git-lex:{:<3}  pan:{:<3}  ravel:{:<3}  horae:{:<3}  punctum:{:<3}",
                     a.shown(),
                     has(engines::Engine::GitLex),
                     has(engines::Engine::Pan),
                     has(engines::Engine::Ravel),
                     has(engines::Engine::Horae),
+                    has(engines::Engine::Punctum),
                 );
             }
             Ok(())
