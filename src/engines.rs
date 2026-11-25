@@ -61,7 +61,7 @@ impl Engine {
             Engine::Pan => "Start it with: pand",
             Engine::Ravel => "Start it with any ravel command, such as: ravel status. Its log is ~/.config/ravel/raveld.log",
             Engine::Horae => "Start it with: target/release/horaed, run from the horae2 repository folder",
-            Engine::Punctum => "Start it with: cargo run --bin punctum -- start, run from the punctum repository folder",
+            Engine::Punctum => "Start it with: punctum start",
         }
     }
 
