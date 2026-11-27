@@ -264,12 +264,19 @@ impl Engines {
 
     /// Hand a reading request to a daemon as it came. The path is the
     /// daemon's own; only the headers a read needs go with it.
-    pub async fn forward(&self, e: Engine, method: reqwest::Method, path_and_query: &str, headers: &axum::http::HeaderMap) -> Result<reqwest::Response, EngineError> {
+    /// A body goes too when there is one (a stored query's parameters).
+    pub async fn forward(&self, e: Engine, method: reqwest::Method, path_and_query: &str, headers: &axum::http::HeaderMap, body: Option<String>) -> Result<reqwest::Response, EngineError> {
         let mut req = self.http.request(method, format!("{}{}", self.base(e), path_and_query));
         for name in ["authorization", "accept", "range", "if-none-match", "if-modified-since"] {
             if let Some(v) = headers.get(name) {
                 req = req.header(name, v.as_bytes());
             }
+        }
+        if let Some(body) = body {
+            if let Some(v) = headers.get("content-type") {
+                req = req.header("content-type", v.as_bytes());
+            }
+            req = req.body(body);
         }
         req.send().await.map_err(|err| self.down(e, &err))
     }

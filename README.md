@@ -47,12 +47,24 @@ cargo build --release
 ## From the command line
 
 ```bash
+syrinx query                             # list your stored queries: name, service, title
+syrinx query recent                      # run the stored query called recent
+syrinx query recent since=2026-11-01     # with a parameter
 syrinx sparql "<sparql>"                 # your own stores (your token is read from `git lex identity token`)
 syrinx sparql m4xx "<sparql>"            # the stores of the one named, by name
 syrinx sparql --engine ravel "<sparql>"  # one store, as written
 cat query.rq | syrinx sparql -           # the query from standard input
 syrinx guide                             # how to write a query: the stores, their names, worked examples
 ```
+
+`query <name>` runs a stored query: a Query document saved in your soul or
+delivered by a kit. `sparql "<text>"` runs SPARQL you type. A stored query's
+`service` says where it runs: `git-lex`, `pan`, `ravel`, `horae` or `punctum`
+is that one store of yours, and `syrinx` is a query with `SERVICE` blocks that
+Syrinx joins. gitlexd finds the query and fills in its parameters
+(`POST /git-lex/{squad}/{name}/query/{query}`, which Syrinx passes on); Syrinx
+runs it. Every other tool runs only its own service's queries.
+
 
 With no `--engine`, SPARQL text names its stores itself in `SERVICE` blocks
 (see below). The optional squaddie name comes first, the same order as
@@ -169,6 +181,7 @@ to a daemon with the same path.
 | `GET` | `/squad/{name}` | One squaddie |
 | `POST`, `GET` | `/{app}/{squad}/{name}/sparql` | One SPARQL query to one store, answered as the daemon answers: the standard results document, or n-triples for a `CONSTRUCT` |
 | `GET` | `/{app}/...` | Anything else that reads (`/pan/stores`, `/pan/7r1pl3f0rc3/s3lk13/media`, `/ravel/7r1pl3f0rc3/m4xx/stats`), passed to the daemon as it came and its answer passed back as it is |
+| `POST` | `/git-lex/{squad}/{name}/query/{query}` | A stored query fetched from a soul, parameters filled in. Passed to gitlexd as it came; not run |
 | `POST` | `/syrinx/{squad}/{name}/sparql` | Syrinx's own: one SPARQL query with `SERVICE` blocks, joined across stores |
 
 A request that changes something (any other `POST`, `PUT`, `DELETE`) is not

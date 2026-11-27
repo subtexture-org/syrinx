@@ -106,6 +106,21 @@ EXAMPLES
   }
 
 
+STORED QUERIES
+
+A query worth keeping is saved once as a Query document in your soul (or a
+kit delivers one), and run by name:
+
+  syrinx query                     lists yours: name, service, title
+  syrinx query recent              runs the one called recent
+  syrinx query recent since=2026-11-01
+
+`query <name>` runs a stored query. `sparql "<text>"` runs SPARQL you type.
+Each stored query names one service. git-lex, pan, ravel, horae or punctum:
+the text is written plainly for that one store, with no SERVICE block.
+syrinx: the text names its stores in SERVICE blocks, as the examples above.
+
+
 KNOWN TODAY (things that will be lined up, and what to do until then)
 
 - There is no shared name for "when it happened". It is

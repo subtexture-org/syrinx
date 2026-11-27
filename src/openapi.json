@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Syrinx",
-    "version": "0.20.2",
+    "version": "0.21.0",
     "license": {
       "name": "Apache-2.0",
       "identifier": "Apache-2.0"
@@ -560,6 +560,86 @@
           },
           "401": {
             "$ref": "#/components/responses/BadToken"
+          }
+        }
+      }
+    },
+    "/git-lex/{squad}/{name}/query/{query}": {
+      "post": {
+        "operationId": "storedQuery",
+        "summary": "Fetch a stored query from a soul, with its parameters filled in",
+        "description": "Handed to gitlexd as it came, and gitlexd's answer handed back as it is. A stored query is a Query document saved in a soul or delivered by a kit. The answer holds the SPARQL text with the parameters already bound, and `service`: the one store the text is written for (`git-lex`, `pan`, `ravel`, `horae`, `punctum`), or `syrinx` when it names several stores in `SERVICE` blocks. This route fetches the query and does not run it. `syrinx query <name>` fetches and runs it; by hand, send `sparql` to `POST /{service}/{squad}/{name}/sparql`.",
+        "parameters": [
+          {
+            "name": "squad",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The squad's name on record, such as `7r1pl3f0rc3`."
+          },
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The squaddie's user name, such as `m4xx`."
+          },
+          {
+            "name": "query",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The stored query's name, such as `recent`."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "params": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              "example": {
+                "params": {
+                  "since": "2026-11-01"
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The stored query, ready to run.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "name": "recent",
+                  "service": "git-lex",
+                  "sparql": "SELECT ...",
+                  "title": "What changed lately",
+                  "parameters": [
+                    "since:date=2026-11-20"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "gitlexd's own error, in plain words: `{\"error\": \"...\"}`."
           }
         }
       }
