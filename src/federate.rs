@@ -110,7 +110,7 @@ impl DefaultServiceHandler for Handler {
             (found.clone(), engine)
         } else {
             return Err(ServiceError(format!(
-                "SERVICE <{name}> is not a store Syrinx knows. Syrinx answers SERVICE <https://repolex.ai/ontology/git-lex/>, <https://repolex.ai/ontology/pan/> and <https://repolex.ai/ontology/ravel/> for the squaddie in the request path, and a store's own address as the graph of graphs gives it (GRAPH ?store {{ ... }} SERVICE ?store {{ ... }}). It never sends a query to any other address"
+                "SERVICE <{name}> is not a store Syrinx knows. Syrinx answers SERVICE <https://repolex.ai/ontology/git-lex/>, <https://repolex.ai/ontology/pan/>, <https://repolex.ai/ontology/ravel/>, <https://repolex.ai/ontology/horae/> and <https://repolex.ai/ontology/punctum/> for the squaddie in the request path, and a store's own address as the graph of graphs gives it (GRAPH ?store {{ ... }} SERVICE ?store {{ ... }}). It never sends a query to any other address"
             )));
         };
         let text = match &own_base {

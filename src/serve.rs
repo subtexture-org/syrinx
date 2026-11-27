@@ -35,7 +35,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::Serialize;
-use serde_json::{json, Map, Value};
+use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -329,9 +329,10 @@ async fn run_federated(engines: &Shared, caller: &Caller, dir: Directory, squadd
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, json!({ "error": format!("the query stopped unexpectedly: {e}") })),
         Ok(federate::Outcome::BadQuery(why)) => (StatusCode::BAD_REQUEST, json!({ "error": format!("not a SPARQL query: {why}") })),
         Ok(federate::Outcome::Ran { result, error, sources }) => {
-            let no_rows = result.as_ref().map(|r| bindings(&Some(r.clone())).is_empty()).unwrap_or(true);
-            let note = (sources.is_empty() && error.is_none() && no_rows).then_some(
-                "this query asked no store and found nothing. Outside a SERVICE block Syrinx holds only the stores' descriptions of their named graphs (GRAPH ?store { ... }). To read a store, put that part inside SERVICE <https://repolex.ai/ontology/git-lex/>, <https://repolex.ai/ontology/pan/> or <https://repolex.ai/ontology/ravel/>",
+            // A count over nothing still returns one row (0), so this is
+            // said whenever no store was asked, not only on an empty answer.
+            let note = (sources.is_empty() && error.is_none()).then_some(
+                "this query asked no store. Outside a SERVICE block Syrinx answers only from what it holds itself: each store's description of its named graphs (GRAPH ?store { ... }), never the stores' contents. To read a store, put that part of the query inside a SERVICE block: SERVICE <https://repolex.ai/ontology/git-lex/>, <https://repolex.ai/ontology/pan/>, <https://repolex.ai/ontology/ravel/>, <https://repolex.ai/ontology/horae/> or <https://repolex.ai/ontology/punctum/> for the squaddie in the path. Or send the query as it is to POST /{app}/{squad}/{name}/sparql",
             );
             let status = if error.is_some() { StatusCode::BAD_GATEWAY } else { StatusCode::OK };
             (
@@ -349,39 +350,6 @@ async fn run_federated(engines: &Shared, caller: &Caller, dir: Directory, squadd
         }
     }
 }
-
-
-// ---------------------------------------------------------------------------
-// turns-near-images: the first question that needs two engines.
-//
-// Pan knows when each image arrived. ravel knows when each conversation turn
-// happened. Neither daemon can ask the other, so the join happens here: ask
-// Pan for the newest images, then ask ravel, once per image, for the turns
-// inside the window around that image's time.
-//
-// The image's time is pan:renderRequestDate, the moment the image was asked
-// for (goodlux, 2026-11-13). It is a field a producer writes, not a guess
-// made here. An image that does not carry it is not in the answer, and no
-// other date stands in for it.
-//
-// Pan returns its dates as plain text with a UTC offset
-// (2026-11-08T01:58:38-08:00). ravel stores xsd:dateTime values in UTC. The
-// window is computed here from Pan's text and sent to ravel in UTC.
-// ---------------------------------------------------------------------------
-
-
-
-
-fn bindings(result: &Option<Value>) -> Vec<Map<String, Value>> {
-    result
-        .as_ref()
-        .and_then(|v| v.pointer("/results/bindings"))
-        .and_then(Value::as_array)
-        .map(|rows| rows.iter().filter_map(|r| r.as_object().cloned()).collect())
-        .unwrap_or_default()
-}
-
-
 
 
 /// The routes below, described in OpenAPI 3.1 so any standard client or
