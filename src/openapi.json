@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Syrinx",
-    "version": "0.21.0",
+    "version": "0.22.0",
     "license": {
       "name": "Apache-2.0",
       "identifier": "Apache-2.0"
@@ -564,11 +564,11 @@
         }
       }
     },
-    "/git-lex/{squad}/{name}/query/{query}": {
+    "/git-lex/{squad}/{name}/query": {
       "post": {
         "operationId": "storedQuery",
         "summary": "Fetch a stored query from a soul, with its parameters filled in",
-        "description": "Handed to gitlexd as it came, and gitlexd's answer handed back as it is. A stored query is a Query document saved in a soul or delivered by a kit. The answer holds the SPARQL text with the parameters already bound, and `service`: the one store the text is written for (`git-lex`, `pan`, `ravel`, `horae`, `punctum`), or `syrinx` when it names several stores in `SERVICE` blocks. This route fetches the query and does not run it. `syrinx query <name>` fetches and runs it; by hand, send `sparql` to `POST /{service}/{squad}/{name}/sparql`.",
+        "description": "Handed to gitlexd as it came, and gitlexd's answer handed back as it is. A stored query is a Query document saved in a soul or delivered by a kit. The answer holds the SPARQL text with the parameters already bound, and `service`: the one store the text is written for (`git-lex`, `pan`, `ravel`, `horae`, `punctum`), or `syrinx` when it names several stores in `SERVICE` blocks. This route fetches the query and does not run it. `syrinx query '<id>'` fetches and runs it; by hand, send `sparql` to `POST /{service}/{squad}/{name}/sparql`. The query is named by its id exactly as stored, angle brackets included, in the body. `GET` on this same path lists the soul's stored queries: `{\"queries\": [{\"id\", \"service\", \"title\", \"parameters\"}]}`.",
         "parameters": [
           {
             "name": "squad",
@@ -587,15 +587,6 @@
               "type": "string"
             },
             "description": "The squaddie's user name, such as `m4xx`."
-          },
-          {
-            "name": "query",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            },
-            "description": "The stored query's name, such as `recent`."
           }
         ],
         "requestBody": {
@@ -604,7 +595,13 @@
             "application/json": {
               "schema": {
                 "type": "object",
+                "required": [
+                  "id"
+                ],
                 "properties": {
+                  "id": {
+                    "type": "string"
+                  },
                   "params": {
                     "type": "object",
                     "additionalProperties": {
@@ -614,6 +611,7 @@
                 }
               },
               "example": {
+                "id": "<soul/Query/recent>",
                 "params": {
                   "since": "2026-11-01"
                 }
@@ -627,7 +625,8 @@
             "content": {
               "application/json": {
                 "example": {
-                  "name": "recent",
+                  "id": "<soul/Query/recent>",
+                  "file": "Soul/Query/recent.md",
                   "service": "git-lex",
                   "sparql": "SELECT ...",
                   "title": "What changed lately",
@@ -640,6 +639,53 @@
           },
           "default": {
             "description": "gitlexd's own error, in plain words: `{\"error\": \"...\"}`."
+          }
+        }
+      },
+      "get": {
+        "operationId": "storedQueries",
+        "summary": "List a soul's stored queries",
+        "description": "Handed to gitlexd as it came. Each query is named by its id, exactly as stored, angle brackets included. `service` is `null` for a query that names none yet.",
+        "parameters": [
+          {
+            "name": "squad",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The squad's name on record, such as `7r1pl3f0rc3`."
+          },
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The squaddie's user name, such as `m4xx`."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The stored queries.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "queries": [
+                    {
+                      "id": "<soul/Query/recent>",
+                      "service": "git-lex",
+                      "title": "What changed lately",
+                      "parameters": []
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "gitlexd's own error: `{\"error\": \"...\"}`."
           }
         }
       }

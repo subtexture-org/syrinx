@@ -15,7 +15,7 @@ mod serve;
     name = "syrinx",
     version,
     about = "One address for the subtexture stack: asks gitlexd, pand, raveld, horaed and punctumd about one squaddie. Read-only.",
-    long_about = "One address for the subtexture stack: asks gitlexd, pand, raveld, horaed and punctumd about one squaddie. Read-only.\n\n`query <name>` runs a stored query: a Query document saved in your soul or delivered by a kit.\n`sparql \"<text>\"` runs SPARQL you type."
+    long_about = "One address for the subtexture stack: asks gitlexd, pand, raveld, horaed and punctumd about one squaddie. Read-only.\n\n`query '<id>'` runs a stored query: a Query document saved in your soul or delivered by a kit.\n`sparql \"<text>\"` runs SPARQL you type."
 )]
 struct Cli {
     #[command(subcommand)]
@@ -77,14 +77,18 @@ enum Commands {
         #[command(flatten)]
         daemons: Daemons,
     },
-    /// Run a stored query by name (to run SPARQL you type, use `sparql`)
+    /// Run a stored query by its id (to run SPARQL you type, use `sparql`)
     ///
-    /// `query <name>` runs a stored query: a Query document saved in your soul
+    /// `query '<id>'` runs a stored query: a Query document saved in your soul
     /// or delivered by a kit. `sparql "<text>"` runs SPARQL you type.
     ///
-    /// syrinx query                        list your stored queries: name, service, title
-    /// syrinx query recent                 run the stored query called recent
-    /// syrinx query recent since=2026-11-01    with a parameter, as name=value
+    /// syrinx query                              list your stored queries: id, service, title
+    /// syrinx query '<soul/Query/recent>'        run that stored query
+    /// syrinx query '<soul/Query/changed-since>' since=2026-11-01T00:00:00-08:00
+    ///
+    /// The id is written exactly as stored, angle brackets included, and in
+    /// single quotes, because a shell reads < as a file. Parameters follow
+    /// as name=value.
     ///
     /// The query comes from your own soul (your token says whose), with the
     /// parameters filled in by gitlexd. Its `service` says where it runs:
@@ -96,7 +100,8 @@ enum Commands {
     /// not answered.
     #[command(verbatim_doc_comment)]
     Query {
-        /// The stored query's name, as `syrinx query` lists it
+        /// The stored query's id, as `syrinx query` lists it: '<soul/Query/recent>'
+        #[arg(value_name = "ID")]
         name: Option<String>,
         /// Parameters, each as name=value
         #[arg(value_name = "NAME=VALUE")]
@@ -111,9 +116,9 @@ enum Commands {
         #[arg(long, default_value = "120")]
         timeout: u64,
     },
-    /// Run SPARQL text you type (to run a stored query by name, use `query`)
+    /// Run SPARQL text you type (to run a stored query by its id, use `query`)
     ///
-    /// `sparql "<text>"` runs SPARQL you type. `query <name>` runs a stored
+    /// `sparql "<text>"` runs SPARQL you type. `query '<id>'` runs a stored
     /// query: a Query document saved in your soul or delivered by a kit.
     ///
     /// syrinx sparql "<sparql>"            your own stores (needs your token)
@@ -374,7 +379,7 @@ async fn sparql(args: Vec<String>, engine: Option<String>, json: bool, syrinx: &
     Ok(link.run(&name, &squad, engine.as_deref(), question, json).await)
 }
 
-/// True when what was given as a stored query's name is SPARQL text: a name
+/// True when what was given as a stored query's id is SPARQL text: an id
 /// holds no space and no brace, and SPARQL text always holds one of them.
 fn looks_like_sparql(name: &str) -> bool {
     name.chars().any(|c| c.is_whitespace() || c == '{' || c == '}')
@@ -392,13 +397,13 @@ fn where_it_runs(service: Option<&str>) -> Result<Option<&'static str>, String> 
     }
 }
 
-/// `syrinx query`: run a stored query by name, or list them. The query is
+/// `syrinx query`: run a stored query by its id, or list them. The query is
 /// fetched from the caller's own soul through gitlexd, which finds it and
 /// fills in the parameters; Syrinx only reads `service` and sends the text.
 async fn stored(name: Option<String>, params: Vec<String>, json: bool, syrinx: &str, timeout: u64) -> anyhow::Result<bool> {
     if let Some(n) = &name {
         if looks_like_sparql(n) {
-            eprintln!("syrinx: That is SPARQL text. `query` runs a stored query by name; run text with `syrinx sparql`.");
+            eprintln!("syrinx: That is SPARQL text. `query` runs a stored query by its id; run text with `syrinx sparql`.");
             return Ok(false);
         }
     }
@@ -433,16 +438,16 @@ async fn stored(name: Option<String>, params: Vec<String>, json: bool, syrinx: &
             println!("{body}");
             return Ok(true);
         }
-        println!("name\tservice\ttitle");
+        println!("id\tservice\ttitle");
         for q in queries {
-            println!("{}\t{}\t{}", q["name"].as_str().unwrap_or(""), q["service"].as_str().unwrap_or("(none)"), q["title"].as_str().unwrap_or(""));
+            println!("{}\t{}\t{}", q["id"].as_str().unwrap_or(""), q["service"].as_str().unwrap_or("(none)"), q["title"].as_str().unwrap_or(""));
         }
         return Ok(true);
     };
-    // A name shared by two kits is written kit/name. It is one path
-    // segment, so its slash (and anything else unusual) is percent-encoded.
-    let url = format!("{base}/git-lex/{squad}/{me}/query/{}", one_segment(&name));
-    let req = link.with_token(link.client.post(&url)).json(&serde_json::json!({ "params": filled }));
+    // The id goes in the body, as written: `<` cannot go in an address.
+    // gitlexd refuses anything that is not an id and says the form to use.
+    let url = format!("{base}/git-lex/{squad}/{me}/query");
+    let req = link.with_token(link.client.post(&url)).json(&serde_json::json!({ "id": name, "params": filled }));
     let Some(body) = fetch(req, &url).await else {
         return Ok(false);
     };
@@ -461,15 +466,6 @@ async fn stored(name: Option<String>, params: Vec<String>, json: bool, syrinx: &
     Ok(link.run(&me, &squad, engine, text.to_string(), json).await)
 }
 
-fn one_segment(name: &str) -> String {
-    name.bytes()
-        .map(|b| match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => (b as char).to_string(),
-            _ => format!("%{b:02X}"),
-        })
-        .collect()
-}
-
 /// One JSON answer from gitlexd, through Syrinx. None after saying why.
 async fn fetch(req: reqwest::RequestBuilder, url: &str) -> Option<serde_json::Value> {
     let resp = match req.send().await {
@@ -484,8 +480,8 @@ async fn fetch(req: reqwest::RequestBuilder, url: &str) -> Option<serde_json::Va
     let body: serde_json::Value = serde_json::from_str(&text).unwrap_or(serde_json::Value::Null);
     if !code.is_success() {
         let why = body["error"].as_str().map(str::to_string).unwrap_or_else(|| if text.trim().is_empty() { "no reason given".to_string() } else { text.trim().to_string() });
-        if code == reqwest::StatusCode::NOT_FOUND && body["error"].is_null() {
-            eprintln!("syrinx: gitlexd has no stored-query route at {url} ({code}). It needs a gitlexd that serves /query; ask whoever runs gitlexd to update it.");
+        if body["error"].is_null() {
+            eprintln!("syrinx: {url} answered {code} with no reason given ({why}). Syrinx and gitlexd may be of different versions: this needs Syrinx 0.22.0 and a gitlexd that serves /git-lex/{{org}}/{{store}}/query.");
         } else {
             eprintln!("syrinx: {why}");
         }
@@ -502,14 +498,8 @@ mod tests {
     fn sparql_text_given_to_query_is_told_apart_from_a_name() {
         assert!(looks_like_sparql("SELECT ?x WHERE { ?x a ?y }"));
         assert!(looks_like_sparql("ASK{}"));
+        assert!(!looks_like_sparql("<soul/Query/recent>"));
         assert!(!looks_like_sparql("recent"));
-        assert!(!looks_like_sparql("git-lex-kit-soul/recent"));
-    }
-
-    #[test]
-    fn a_kit_and_name_stay_one_path_segment() {
-        assert_eq!(one_segment("recent"), "recent");
-        assert_eq!(one_segment("git-lex-kit-soul/recent"), "git-lex-kit-soul%2Frecent");
     }
 
     #[test]

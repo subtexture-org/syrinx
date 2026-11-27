@@ -109,13 +109,14 @@ EXAMPLES
 STORED QUERIES
 
 A query worth keeping is saved once as a Query document in your soul (or a
-kit delivers one), and run by name:
+kit delivers one), and run by its id, exactly as stored, angle brackets
+included. Quote it: a shell reads < as a file.
 
-  syrinx query                     lists yours: name, service, title
-  syrinx query recent              runs the one called recent
-  syrinx query recent since=2026-11-01
+  syrinx query                             lists yours: id, service, title
+  syrinx query '<soul/Query/recent>'       runs that one
+  syrinx query '<soul/Query/changed-since>' since=2026-11-01T00:00:00-08:00
 
-`query <name>` runs a stored query. `sparql "<text>"` runs SPARQL you type.
+`query '<id>'` runs a stored query. `sparql "<text>"` runs SPARQL you type.
 Each stored query names one service. git-lex, pan, ravel, horae or punctum:
 the text is written plainly for that one store, with no SERVICE block.
 syrinx: the text names its stores in SERVICE blocks, as the examples above.

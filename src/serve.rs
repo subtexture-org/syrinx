@@ -270,7 +270,7 @@ async fn forward(State(engines): State<Shared>, req: Request) -> Response {
     if method != axum::http::Method::GET && method != axum::http::Method::HEAD {
         return err(
             StatusCode::METHOD_NOT_ALLOWED,
-            format!("Syrinx passes on requests that read (GET), SPARQL queries (POST .../sparql) and stored queries (POST /git-lex/.../query/{{name}}). {method} {path} changes something, so send it to {} itself at {}", engine.daemon(), engines.base(engine)),
+            format!("Syrinx passes on requests that read (GET), SPARQL queries (POST .../sparql) and stored queries (POST /git-lex/.../query). {method} {path} changes something, so send it to {} itself at {}", engine.daemon(), engines.base(engine)),
         );
     }
     let path_and_query = req.uri().path_and_query().map(|p| p.as_str().to_string()).unwrap_or(path);
@@ -295,7 +295,8 @@ fn relay(engine: Engine, answer: Result<reqwest::Response, EngineError>) -> Resp
 }
 
 /// A stored query, fetched from the soul that holds it (goodlux, 2026-11-27):
-/// POST /git-lex/{org}/{store}/query/{name} with {"params": {...}} is handed
+/// POST /git-lex/{org}/{store}/query with {"id": "<soul/Query/recent>",
+/// "params": {...}} is handed
 /// to gitlexd as it came, and gitlexd answers the SPARQL text with the
 /// parameters already bound. It is a POST that reads, so Syrinx passes it on.
 /// Finding the query and filling its parameters is gitlexd's work alone.
@@ -390,12 +391,12 @@ async fn openapi() -> Response {
 
 
 async fn not_found() -> Response {
-    err(StatusCode::NOT_FOUND, "no such route. GET /health, GET /openapi.json, GET /whoami, GET /squad, GET /squad/{name}; POST /syrinx/{squad}/{name}/sparql for a query joined across stores; POST /git-lex/{squad}/{name}/query/{query} for a stored query; and anything under /git-lex/, /pan/, /ravel/, /horae/ or /punctum/ that reads, on the same path that daemon answers on its own port, such as POST /pan/{squad}/{name}/sparql")
+    err(StatusCode::NOT_FOUND, "no such route. GET /health, GET /openapi.json, GET /whoami, GET /squad, GET /squad/{name}; POST /syrinx/{squad}/{name}/sparql for a query joined across stores; POST /git-lex/{squad}/{name}/query for a stored query; and anything under /git-lex/, /pan/, /ravel/, /horae/ or /punctum/ that reads, on the same path that daemon answers on its own port, such as POST /pan/{squad}/{name}/sparql")
 }
 
 /// Every route that answers a question, with its method. The OpenAPI
 /// description must list exactly these.
-const ROUTES: [(&str, &str); 9] = [
+const ROUTES: [(&str, &str); 10] = [
     ("get", "/health"),
     ("get", "/openapi.json"),
     ("get", "/whoami"),
@@ -404,7 +405,8 @@ const ROUTES: [(&str, &str); 9] = [
     ("post", "/syrinx/{squad}/{name}/sparql"),
     ("post", "/{app}/{squad}/{name}/sparql"),
     ("get", "/{app}/{squad}/{name}/sparql"),
-    ("post", "/git-lex/{squad}/{name}/query/{query}"),
+    ("post", "/git-lex/{squad}/{name}/query"),
+    ("get", "/git-lex/{squad}/{name}/query"),
 ];
 
 /// Decides who is asking, once, for every route. No header: unidentified,
@@ -440,7 +442,7 @@ pub fn router(engines: Engines, identity: Identity) -> Router {
         .route(ROUTES[4].1, get(squaddie))
         .route(ROUTES[5].1, post(sparql_federated))
         .route(ROUTES[6].1, post(pass_through).get(pass_through))
-        .route(ROUTES[8].1, post(stored_query))
+        .route(ROUTES[8].1, post(stored_query).get(forward))
         .fallback(forward)
         .with_state(Arc::new(engines))
         .layer(middleware::from_fn(gate))
