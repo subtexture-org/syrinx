@@ -319,13 +319,17 @@ impl Link {
         let code = resp.status();
         let body: serde_json::Value = resp.json().await.unwrap_or(serde_json::Value::Null);
         // Who asked, about whom, and which stores answered: to standard error.
-        let caller = match &body["caller"] {
-            serde_json::Value::Null => "unidentified".to_string(),
-            c => match c["actor"].as_str() {
-                Some(actor) => format!("{} through {actor}", c["squaddie"].as_str().unwrap_or("?")),
-                None => c["squaddie"].as_str().unwrap_or("?").to_string(),
+        // A joined answer says who Syrinx took the caller to be. One store
+        // answers with the bare results document, which says nothing about
+        // the caller, so Syrinx is asked (the same token goes to both).
+        let said = match (&body["caller"], engine, &self.token) {
+            (serde_json::Value::Null, Some(_), Some(_)) => match self.with_token(self.client.get(format!("{base}/whoami"))).send().await {
+                Ok(r) => r.json::<serde_json::Value>().await.map(|v| v["caller"].clone()).unwrap_or(serde_json::Value::Null),
+                Err(_) => serde_json::Value::Null,
             },
+            (c, _, _) => c.clone(),
         };
+        let caller = caller_label(&said);
         eprintln!("syrinx: caller {caller}; squaddie {name} of {squad}");
         for s in body["sources"].as_array().into_iter().flatten() {
             eprintln!("syrinx:   {} {}: {}, {} rows, {} ms", s["engine"].as_str().unwrap_or("?"), s["squaddie"].as_str().unwrap_or("?"), s["status"].as_str().unwrap_or("?"), s["rows"], s["ms"]);
@@ -377,6 +381,17 @@ async fn sparql(args: Vec<String>, engine: Option<String>, json: bool, syrinx: &
         return Ok(false);
     };
     Ok(link.run(&name, &squad, engine.as_deref(), question, json).await)
+}
+
+/// How the caller is shown: the squaddie, and the service acting for it.
+fn caller_label(c: &serde_json::Value) -> String {
+    match c {
+        serde_json::Value::Null => "unidentified".to_string(),
+        c => match c["actor"].as_str() {
+            Some(actor) => format!("{} through {actor}", c["squaddie"].as_str().unwrap_or("?")),
+            None => c["squaddie"].as_str().unwrap_or("?").to_string(),
+        },
+    }
 }
 
 /// True when what was given as a stored query's id is SPARQL text: an id
@@ -500,6 +515,13 @@ mod tests {
         assert!(looks_like_sparql("ASK{}"));
         assert!(!looks_like_sparql("<soul/Query/recent>"));
         assert!(!looks_like_sparql("recent"));
+    }
+
+    #[test]
+    fn the_caller_is_named_or_said_to_be_unidentified() {
+        assert_eq!(caller_label(&serde_json::Value::Null), "unidentified");
+        assert_eq!(caller_label(&serde_json::json!({"squaddie": "m4xx", "actor": null})), "m4xx");
+        assert_eq!(caller_label(&serde_json::json!({"squaddie": "m4xx", "actor": "copia"})), "m4xx through copia");
     }
 
     #[test]
