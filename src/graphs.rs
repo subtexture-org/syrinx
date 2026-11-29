@@ -2,8 +2,7 @@
 //! gathered into one place so a query can find the stores worth asking.
 //!
 //! Each store describes its named graphs (their kind, owner, visibility and
-//! who else may read them: the subtexture named-graph ruling, goodlux,
-//! 2026-11-19). Syrinx asks each store for those descriptions and nothing
+//! who else may read them: the subtexture named-graph standard). Syrinx asks each store for those descriptions and nothing
 //! else: no documents, media, turns or counts.
 //!
 //! WHAT IS KEPT. The descriptions, in memory only, and rebuilt from the

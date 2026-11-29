@@ -65,8 +65,8 @@ enum Commands {
         #[arg(long, env = "SYRINX_IDENTITY_KEYS")]
         identity_keys: Option<std::path::PathBuf>,
         /// Whose stores to ask for the descriptions of their named graphs:
-        /// ids or names separated by commas, or `all` (the default: goodlux,
-        /// 2026-11-20, gather every store's graph descriptions).
+        /// ids or names separated by commas, or `all` (the default, which gathers every
+        /// store's graph descriptions).
         #[arg(long, env = "SYRINX_GRAPHS_FROM", value_delimiter = ',', default_value = "all")]
         graphs_from: Vec<String>,
         /// A folder holding the stack's ontologies as <name>/<name>.ttl

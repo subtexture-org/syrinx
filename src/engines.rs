@@ -20,11 +20,10 @@ pub enum Engine {
     Pan,
     #[serde(rename = "ravel")]
     Ravel,
-    /// Horae, the timeline (added 2026-11-20 at goodlux's request).
+    /// Horae, the timeline.
     #[serde(rename = "horae")]
     Horae,
-    /// Punctum, the scores given to images (added 2026-11-24; goodlux
-    /// asked its owner to have it wired in).
+    /// Punctum, the scores given to images.
     #[serde(rename = "punctum")]
     Punctum,
 }
@@ -155,8 +154,7 @@ impl Engines {
     pub async fn list(&self, e: Engine) -> Result<Vec<StoreEntry>, EngineError> {
         let path = match e {
             Engine::GitLex => "/souls",
-            // The stack-wide shape, /{app}/{squad}/{store}/..., pand first
-            // (goodlux, 2026-11-20).
+            // The stack-wide shape, /{app}/{squad}/{store}/..., pand first.
             Engine::Pan => "/pan/stores",
             Engine::Ravel => "/ravel/stores",
             Engine::Horae => "/horae/stores",
@@ -207,8 +205,7 @@ impl Engines {
                 },
                 // gitlexd's new list says "squad" and "username", and gives
                 // no first-commit id.
-                // The standard words are "org" and "store" (goodlux,
-                // 2026-11-20); the first build of the new list said "squad"
+                // The standard words are "org" and "store"; the first build of the new list said "squad"
                 // and "username", so either is read until it is installed.
                 Engine::GitLex if new_lex => match (
                     row.get("org").or_else(|| row.get("squad")).and_then(Value::as_str),

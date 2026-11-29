@@ -10,8 +10,7 @@
 //!   SERVICE <https://repolex.ai/ontology/pan/>     { ... }   on pand
 //!   SERVICE <https://repolex.ai/ontology/ravel/>   { ... }   on raveld
 //!
-//! The name of an engine is its ontology namespace (goodlux, 2026-09-03 for
-//! Pan and 2026-11-13 for all three), so a query that declares `PREFIX pan:`
+//! The name of an engine is its ontology namespace, so a query that declares `PREFIX pan:`
 //! writes `SERVICE pan: { ... }`.
 //!
 //! The squaddie is the one in the request path. A SERVICE block cannot name
@@ -318,7 +317,7 @@ pub enum Outcome {
 /// `tokio::task::spawn_blocking`.
 pub fn run(engines: Arc<Engines>, dir: Arc<Directory>, squaddie: Squaddie, caller: Caller, rt: tokio::runtime::Handle, query: &str) -> Outcome {
     // A short address (<soul/Note/x>) is read against the root of the store
-    // being asked, never the caller's (goodlux, 2026-11-18).
+    // being asked, never the caller's.
     let parser = match squaddie.root() {
         Some(root) => match SparqlParser::new().with_base_iri(root) {
             Ok(p) => p,

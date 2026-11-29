@@ -145,7 +145,7 @@ A squaddie is known by its user name, as it stands in addresses: `m4xx`, in
 `/pan/7r1pl3f0rc3/m4xx/...`. That is the only way to name one. The id of the first
 commit in its repository is used inside Syrinx to line the daemons' lists up,
 and is never accepted in a request, never shown in an answer and never put in
-an address (goodlux, 2026-11-20).
+an address.
 
 Each squaddie also has `roots`: for every engine whose daemon says, where the
 addresses in that store start (`https://repolex.ai/7r1pl3f0rc3/m4xx/`). Only

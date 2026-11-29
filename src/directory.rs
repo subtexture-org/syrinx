@@ -19,8 +19,8 @@ pub const SHORT: usize = 6;
 pub struct Squaddie {
     /// First six characters of the first-commit id. INTERNAL: it is how the
     /// daemons' lists are lined up, and it is never shown, never accepted in
-    /// a request and never put in an address (goodlux, 2026-11-20: people and
-    /// stores are known by their readable names, everywhere).
+    /// a request and never put in an address: people and
+    /// stores are known by their readable names, everywhere.
     pub id: String,
     /// The full 40-character first-commit id, when gitlexd knows the
     /// squaddie. INTERNAL, as above: used to send gitlexd its own id and to
@@ -36,7 +36,7 @@ pub struct Squaddie {
     /// The folder on this machine that holds this one's repository, as the
     /// daemons report it (gitlexd first). A daemon keeps its own store in a
     /// hidden folder inside it (`.pan`, `.horae`). Given here so no daemon
-    /// needs a folder list of its own (goodlux, 2026-11-20).
+    /// needs a folder list of its own.
     pub folder: Option<String>,
     /// Engine name -> where every address in that store starts, for the
     /// engines whose daemon says. A store that has not moved to an address
@@ -138,7 +138,7 @@ impl Directory {
                     state.stores = entries.len();
                     for mut entry in entries {
                         // A store is lined up with the others of the same
-                        // user name (goodlux, 2026-11-20: names, never the
+                        // user name (names, never the
                         // first-commit id). A daemon that still lists by that
                         // id and gives no name falls through to the old way.
                         let hex = entry.id.len() >= SHORT && is_hex(&entry.id);
@@ -265,8 +265,8 @@ impl Directory {
         self.engines.values().filter(|s| !s.up).map(|s| s.daemon).collect()
     }
 
-    /// The members of a squad, and nothing else (goodlux, 2026-11-20: a
-    /// list called squad holds squad members only).
+    /// The members of a squad, and nothing else: a
+    /// list called squad holds squad members only.
     pub fn squad(&self) -> Vec<&Squaddie> {
         // "default" is what a daemon calls a standalone store with no squad.
         self.listed().into_iter().filter(|a| a.squad.as_deref().is_some_and(|s| s != "default")).collect()

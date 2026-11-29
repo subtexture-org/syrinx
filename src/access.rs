@@ -1,8 +1,8 @@
 //! WHO IS ASKING, AND MAY THEY.
 //!
-//! WHO IS ASKING is answered by tessera, the stack's shared library for it
-//! (goodlux, 2026-11-19: every daemon checks a caller the same way, with the
-//! same code). A squaddie proves who it is with a token it signs itself, a
+//! WHO IS ASKING is answered by tessera, the stack's shared library for it,
+//! so every daemon checks a caller the same way, with the same code. A
+//! squaddie proves who it is with a token it signs itself, a
 //! JSON Web Token (RFC 7519) signed with its Ed25519 key, sent as
 //! `Authorization: Bearer <token>`. git-lex binds the keys and lists their
 //! public halves in `~/.lex/identity/jwks.json`; a service acting for someone
@@ -21,8 +21,8 @@
 //! MAY THEY is worked out for every read and NOT acted on. Every read Syrinx
 //! makes of a squaddie's store passes through `allow` first. `allow` works out
 //! what the answer would be (`check`), writes it down (`Watch`, shown in
-//! /health), and lets the read through either way. Refusing waits for goodlux
-//! to say so.
+//! /health), and lets the read through either way. Refusing is not switched on
+//! yet.
 //!
 //! The rule `check` applies. Syrinx reads a store, and cannot know which of
 //! the store's graphs a query will touch, so its question is coarser than a
@@ -42,8 +42,8 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 
-/// The scope word for asking Syrinx anything. Not enforced yet (goodlux,
-/// 2026-11-18): kept so the word has one home when it is.
+/// The scope word for asking Syrinx anything. Not enforced yet:
+/// kept so the word has one home when it is.
 #[allow(dead_code)]
 pub const SCOPE: &str = "syrinx:read";
 
@@ -176,7 +176,7 @@ impl Watch {
 }
 
 /// Every read passes through here. Works out the answer, writes it down, and
-/// lets the read through: refusing is not switched on (goodlux decides when).
+/// lets the read through: refusing is not switched on yet.
 pub fn allow(watch: &Watch, caller: &Caller, squaddie: &Squaddie, engine: Engine, held: &Gathered) -> Result<(), String> {
     watch.note(caller, squaddie, engine, &check(caller, squaddie, engine, held));
     Ok(())

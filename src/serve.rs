@@ -10,7 +10,7 @@
 //!   GET  /{app}/...                        anything else that reads, passed to that daemon as it came
 //!
 //! The paths under an app's name are the same ones the daemon answers on its
-//! own port (the stack-wide shape, goodlux, 2026-11-20).
+//! own port (the stack-wide shape).
 //!
 //! Rules this file holds to:
 //!   - A request names its squaddie in the path. No route works without one,
@@ -212,7 +212,7 @@ fn query_text(headers: &HeaderMap, body: &str) -> Result<String, Response> {
 }
 
 
-/// The stack-wide route (goodlux, 2026-11-20): /{app}/{squad}/{name}/sparql,
+/// The stack-wide route: /{app}/{squad}/{name}/sparql,
 /// the same path a daemon answers on its own port, and the same answer: the
 /// standard results document with nothing wrapped round it. So one port
 /// reaches every store, and a client that knows this shape can go to a daemon
@@ -255,8 +255,8 @@ async fn pass_through(
 
 /// Everything else under an app's name that reads: GET /pan/..., /ravel/...,
 /// /git-lex/..., /horae/... is handed to that daemon as it came and its
-/// answer handed back as it is, bytes and all (goodlux, 2026-11-20: Syrinx is
-/// the one address). The caller's Authorization header goes with it, so the
+/// answer handed back as it is, bytes and all, because Syrinx is
+/// the one address. The caller's Authorization header goes with it, so the
 /// daemon judges the caller for itself. Only GET and HEAD (and the stored
 /// query route, above its own handler): a request that changes something
 /// goes to the daemon's own port.
@@ -294,7 +294,7 @@ fn relay(engine: Engine, answer: Result<reqwest::Response, EngineError>) -> Resp
     }
 }
 
-/// A stored query, fetched from the soul that holds it (goodlux, 2026-11-27):
+/// A stored query, fetched from the soul that holds it:
 /// POST /git-lex/{org}/{store}/query with {"id": "<soul/Query/recent>",
 /// "params": {...}} is handed
 /// to gitlexd as it came, and gitlexd answers the SPARQL text with the
@@ -417,8 +417,8 @@ async fn gate(Extension(identity): Extension<Arc<Identity>>, mut req: Request, n
     match identity.caller(header.as_deref(), now) {
         Ok(caller) => {
             // A service's grant carries scope words. They are read and kept
-            // on the caller, and NOT enforced: goodlux, 2026-11-18, leave
-            // scope checking out until the words are reviewed. When it comes
+            // on the caller, and NOT enforced: scope checking stays
+            // out until the words are reviewed. When it comes
             // back, the answer is 403 with error="insufficient_scope".
             req.extensions_mut().insert(caller);
             next.run(req).await
