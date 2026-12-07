@@ -134,7 +134,7 @@
             "schema": {
               "type": "string"
             },
-            "description": "The squaddie's user name, such as `m4xx`. GET /squad lists them. A first-commit id is not accepted."
+            "description": "The squaddie's user name, such as `juniper7`. GET /squad lists them. A first-commit id is not accepted."
           }
         ],
         "responses": {
@@ -259,7 +259,7 @@
       "post": {
         "operationId": "passThroughSparql",
         "summary": "One SPARQL question to one store, on the stack-wide path",
-        "description": "The stack-wide route: the same path each daemon answers on its own port (`/pan/7r1pl3f0rc3/s3lk13/sparql`), passed through to that daemon. SPARQL 1.1 Protocol. Read-only. Send the query as the body with `Content-Type: application/sparql-query`.\n\nShared names (`subtexture:`) work in every store. Examples to copy:\n\nWhat kinds of thing a store holds, and how many of each (any app):\n\n```sparql\nSELECT ?kind (COUNT(?x) AS ?n) WHERE { ?x a ?kind } GROUP BY ?kind ORDER BY DESC(?n)\n```\n\nThe ten most recently changed documents (`git-lex`):\n\n```sparql\nPREFIX subtexture: <https://repolex.ai/ontology/subtexture/>\nSELECT ?doc ?date WHERE { ?doc subtexture:updatedDate ?date } ORDER BY DESC(?date) LIMIT 10\n```\n\nHow many images and videos (`pan`):\n\n```sparql\nPREFIX pan: <https://repolex.ai/ontology/pan/>\nSELECT (COUNT(?m) AS ?n) WHERE { ?m a pan:Media }\n```\n\nHow many scoring trials (`punctum`):\n\n```sparql\nPREFIX punctum: <https://repolex.ai/ontology/punctum/>\nSELECT (COUNT(?t) AS ?trials) WHERE { GRAPH ?g { ?t a punctum:Trial } }\n```\n\nThe named graphs a store has, with owner and visibility (any app):\n\n```sparql\nPREFIX subtexture: <https://repolex.ai/ontology/subtexture/>\nSELECT ?g ?p ?o WHERE { ?g a subtexture:NamedGraph ; ?p ?o }\n```",
+        "description": "The stack-wide route: the same path each daemon answers on its own port (`/pan/0rchard/r0wan/sparql`), passed through to that daemon. SPARQL 1.1 Protocol. Read-only. Send the query as the body with `Content-Type: application/sparql-query`.\n\nShared names (`subtexture:`) work in every store. Examples to copy:\n\nWhat kinds of thing a store holds, and how many of each (any app):\n\n```sparql\nSELECT ?kind (COUNT(?x) AS ?n) WHERE { ?x a ?kind } GROUP BY ?kind ORDER BY DESC(?n)\n```\n\nThe ten most recently changed documents (`git-lex`):\n\n```sparql\nPREFIX subtexture: <https://repolex.ai/ontology/subtexture/>\nSELECT ?doc ?date WHERE { ?doc subtexture:updatedDate ?date } ORDER BY DESC(?date) LIMIT 10\n```\n\nHow many images and videos (`pan`):\n\n```sparql\nPREFIX pan: <https://repolex.ai/ontology/pan/>\nSELECT (COUNT(?m) AS ?n) WHERE { ?m a pan:Media }\n```\n\nHow many scoring trials (`punctum`):\n\n```sparql\nPREFIX punctum: <https://repolex.ai/ontology/punctum/>\nSELECT (COUNT(?t) AS ?trials) WHERE { GRAPH ?g { ?t a punctum:Trial } }\n```\n\nThe named graphs a store has, with owner and visibility (any app):\n\n```sparql\nPREFIX subtexture: <https://repolex.ai/ontology/subtexture/>\nSELECT ?g ?p ?o WHERE { ?g a subtexture:NamedGraph ; ?p ?o }\n```",
         "parameters": [
           {
             "name": "app",
@@ -284,7 +284,7 @@
             "schema": {
               "type": "string"
             },
-            "description": "The squad's name on record, such as `7r1pl3f0rc3`."
+            "description": "The squad's name on record, such as `0rchard`."
           },
           {
             "name": "name",
@@ -293,7 +293,7 @@
             "schema": {
               "type": "string"
             },
-            "description": "The squaddie's user name, such as `m4xx`."
+            "description": "The squaddie's user name, such as `juniper7`."
           }
         ],
         "requestBody": {
@@ -331,7 +331,7 @@
       "get": {
         "operationId": "passThroughSparqlGet",
         "summary": "The same, with the query in `?query=`",
-        "description": "The stack-wide route: the same path each daemon answers on its own port (`/pan/7r1pl3f0rc3/s3lk13/sparql`), passed through to that daemon. SPARQL 1.1 Protocol. Read-only. Send the query as the body with `Content-Type: application/sparql-query`. The query goes in `?query=`. The examples are under the POST form of this route.",
+        "description": "The stack-wide route: the same path each daemon answers on its own port (`/pan/0rchard/r0wan/sparql`), passed through to that daemon. SPARQL 1.1 Protocol. Read-only. Send the query as the body with `Content-Type: application/sparql-query`. The query goes in `?query=`. The examples are under the POST form of this route.",
         "parameters": [
           {
             "name": "app",
@@ -356,7 +356,7 @@
             "schema": {
               "type": "string"
             },
-            "description": "The squad's name on record, such as `7r1pl3f0rc3`."
+            "description": "The squad's name on record, such as `0rchard`."
           },
           {
             "name": "name",
@@ -365,7 +365,7 @@
             "schema": {
               "type": "string"
             },
-            "description": "The squaddie's user name, such as `m4xx`."
+            "description": "The squaddie's user name, such as `juniper7`."
           },
           {
             "name": "query",
@@ -415,7 +415,7 @@
             "schema": {
               "type": "string"
             },
-            "description": "The squad's name on record, such as `7r1pl3f0rc3`."
+            "description": "The squad's name on record, such as `0rchard`."
           },
           {
             "name": "name",
@@ -424,7 +424,7 @@
             "schema": {
               "type": "string"
             },
-            "description": "The squaddie's user name, such as `m4xx`. GET /squad lists them. A first-commit id is not accepted."
+            "description": "The squaddie's user name, such as `juniper7`. GET /squad lists them. A first-commit id is not accepted."
           }
         ],
         "requestBody": {
@@ -577,7 +577,7 @@
             "schema": {
               "type": "string"
             },
-            "description": "The squad's name on record, such as `7r1pl3f0rc3`."
+            "description": "The squad's name on record, such as `0rchard`."
           },
           {
             "name": "name",
@@ -586,7 +586,7 @@
             "schema": {
               "type": "string"
             },
-            "description": "The squaddie's user name, such as `m4xx`."
+            "description": "The squaddie's user name, such as `juniper7`."
           }
         ],
         "requestBody": {
@@ -654,7 +654,7 @@
             "schema": {
               "type": "string"
             },
-            "description": "The squad's name on record, such as `7r1pl3f0rc3`."
+            "description": "The squad's name on record, such as `0rchard`."
           },
           {
             "name": "name",
@@ -663,7 +663,7 @@
             "schema": {
               "type": "string"
             },
-            "description": "The squaddie's user name, such as `m4xx`."
+            "description": "The squaddie's user name, such as `juniper7`."
           }
         ],
         "responses": {
@@ -710,7 +710,7 @@
               "string",
               "null"
             ],
-            "description": "The user name, such as `m4xx`. This is what goes in `/squad/{name}/...`."
+            "description": "The user name, such as `juniper7`. This is what goes in `/squad/{name}/...`."
           },
           "squad": {
             "type": [
@@ -728,7 +728,7 @@
           },
           "roots": {
             "type": "object",
-            "description": "Engine name to the address every name in that store starts with, such as `https://repolex.ai/7r1pl3f0rc3/m4xx/`.",
+            "description": "Engine name to the address every name in that store starts with, such as `https://repolex.ai/0rchard/juniper7/`.",
             "additionalProperties": {
               "type": "string"
             }

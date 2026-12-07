@@ -52,8 +52,8 @@ impl Engine {
     }
 
     /// How a person starts this daemon, and where it writes its log, in
-    /// words that can be read out as they stand. From each daemon's own
-    /// help text on 2026-11-21.
+    /// words that can be read out as they stand. Taken from each
+    /// daemon's own help text.
     pub fn how_to_start(self) -> &'static str {
         match self {
             Engine::GitLex => "Start it with: gitlexd start",
@@ -81,14 +81,14 @@ pub struct StoreEntry {
     /// raveld: when it last mirrored the transcripts. pand reports nothing;
     /// its store is the original, not a copy of something else.
     pub as_of: Option<Value>,
-    /// The store's name as an address part (`m4xx`), when the daemon gives one.
+    /// The store's name as an address part (`juniper7`), when the daemon gives one.
     pub username: Option<String>,
     /// The squad the store's owner belongs to, when the daemon gives one. A
     /// store with a squad is a squaddie's; one without is something else (a
     /// project, a shared repository, a test).
     pub squad: Option<String>,
     /// Where every address in the store starts
-    /// (`https://repolex.ai/7r1pl3f0rc3/m4xx/`), when the daemon gives it.
+    /// (`https://repolex.ai/0rchard/juniper7/`), when the daemon gives it.
     pub root: Option<String>,
     /// The folder on this machine the store belongs to (the soul's
     /// repository), when the daemon gives one.
@@ -302,8 +302,8 @@ impl Engines {
                 .post(format!("{base}/pan/{store_id}/sparql"))
                 .header("content-type", "application/sparql-query")
                 .body(query.to_string()),
-            // The standard route, the same as pand's (raveld 0.9.12,
-            // 2026-11-19). Before that raveld took only a JSON body on a
+            // The standard route, the same as pand's (raveld 0.9.12
+            // and later). Before that raveld took only a JSON body on a
             // route of its own, and Syrinx carried a special case for it.
             Engine::Ravel => self
                 .http

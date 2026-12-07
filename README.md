@@ -51,7 +51,7 @@ syrinx query                             # list your stored queries: id, service
 syrinx query '<soul/Query/recent>'       # run that stored query, named by its id
 syrinx query '<soul/Query/changed-since>' since=2026-11-01T00:00:00-08:00   # with a parameter
 syrinx sparql "<sparql>"                 # your own stores (your token is read from `git lex identity token`)
-syrinx sparql m4xx "<sparql>"            # the stores of the one named, by name
+syrinx sparql juniper7 "<sparql>"            # the stores of the one named, by name
 syrinx sparql --engine ravel "<sparql>"  # one store, as written
 cat query.rq | syrinx sparql -           # the query from standard input
 syrinx guide                             # how to write a query: the stores, their names, worked examples
@@ -141,14 +141,14 @@ more than 24 hours; and it is addressed to `subtexture`.
 
 ## Names
 
-A squaddie is known by its user name, as it stands in addresses: `m4xx`, in
-`/pan/7r1pl3f0rc3/m4xx/...`. That is the only way to name one. The id of the first
+A squaddie is known by its user name, as it stands in addresses: `juniper7`, in
+`/pan/0rchard/juniper7/...`. That is the only way to name one. The id of the first
 commit in its repository is used inside Syrinx to line the daemons' lists up,
 and is never accepted in a request, never shown in an answer and never put in
 an address.
 
 Each squaddie also has `roots`: for every engine whose daemon says, where the
-addresses in that store start (`https://repolex.ai/7r1pl3f0rc3/m4xx/`). Only
+addresses in that store start (`https://repolex.ai/0rchard/juniper7/`). Only
 gitlexd says so today. A query sent to Syrinx is read against the squaddie's
 git-lex root, so a short address works:
 
@@ -167,7 +167,7 @@ Every path under an app's name is the path that app's daemon answers on its
 own port. The shape is the same across the stack:
 
 ```
-/{app}/{squad}/{name}/...        /pan/7r1pl3f0rc3/s3lk13/sparql
+/{app}/{squad}/{name}/...        /pan/0rchard/r0wan/sparql
 ```
 
 `{app}` is `git-lex`, `pan`, `ravel`, `horae` or `punctum`. `{squad}` and `{name}` are the
@@ -182,7 +182,7 @@ to a daemon with the same path.
 | `GET` | `/squad` | The members of the squad, and which apps hold a store for each. Nothing else is listed here |
 | `GET` | `/squad/{name}` | One squaddie |
 | `POST`, `GET` | `/{app}/{squad}/{name}/sparql` | One SPARQL query to one store, answered as the daemon answers: the standard results document, or n-triples for a `CONSTRUCT` |
-| `GET` | `/{app}/...` | Anything else that reads (`/pan/stores`, `/pan/7r1pl3f0rc3/s3lk13/media`, `/ravel/7r1pl3f0rc3/m4xx/stats`), passed to the daemon as it came and its answer passed back as it is |
+| `GET` | `/{app}/...` | Anything else that reads (`/pan/stores`, `/pan/0rchard/r0wan/media`, `/ravel/0rchard/juniper7/stats`), passed to the daemon as it came and its answer passed back as it is |
 | `POST` | `/git-lex/{squad}/{name}/query` | A stored query fetched from a soul, parameters filled in. Passed to gitlexd as it came; not run |
 | `POST` | `/syrinx/{squad}/{name}/sparql` | Syrinx's own: one SPARQL query with `SERVICE` blocks, joined across stores |
 
@@ -192,7 +192,7 @@ passed on. Send it to the daemon's own port.
 ### One query to one store
 
 ```bash
-curl -X POST localhost:7405/ravel/7r1pl3f0rc3/m4xx/sparql \
+curl -X POST localhost:7405/ravel/0rchard/juniper7/sparql \
   -H 'content-type: application/sparql-query' \
   --data 'SELECT (COUNT(*) AS ?n) WHERE { ?s ?p ?o }'
 ```
@@ -235,7 +235,7 @@ SELECT ?image ?turn WHERE {
 ```
 
 ```bash
-curl -X POST localhost:7405/syrinx/7r1pl3f0rc3/w4r3z/sparql \
+curl -X POST localhost:7405/syrinx/0rchard/wr3n/sparql \
   -H 'content-type: application/sparql-query' --data-binary @query.rq
 ```
 

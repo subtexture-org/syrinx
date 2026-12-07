@@ -27,7 +27,7 @@ pub struct Squaddie {
     /// recognise the owner of a store from a token.
     pub genesis: Option<String>,
     pub name: Option<String>,
-    /// The squaddie's name as it stands in addresses (`m4xx`): one lowercase
+    /// The squaddie's name as it stands in addresses (`juniper7`): one lowercase
     /// word, never all hexadecimal. Accepted wherever an id is.
     pub username: Option<String>,
     /// The squad this one belongs to, as gitlexd reports it. None: not a
@@ -304,23 +304,23 @@ mod tests {
 
     fn dir() -> Directory {
         let mut d = Directory { squaddies: BTreeMap::new(), engines: BTreeMap::new(), collisions: BTreeSet::new() };
-        d.add(Engine::GitLex, "b5f080a1bd3c1c143c7397f8835157363e990d7b".into(), Some("m4xx".into()), None);
-        d.add(Engine::Ravel, "b5f080".into(), None, None);
+        d.add(Engine::GitLex, "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678".into(), Some("juniper7".into()), None);
+        d.add(Engine::Ravel, "a1b2c3".into(), None, None);
         d.add(Engine::Pan, "000000".into(), None, None);
-        let me = d.squaddies.get_mut("b5f080").unwrap();
-        me.username = Some("m4xx".into());
-        me.roots.insert(Engine::GitLex, "https://repolex.ai/7r1pl3f0rc3/m4xx/".into());
+        let me = d.squaddies.get_mut("a1b2c3").unwrap();
+        me.username = Some("juniper7".into());
+        me.roots.insert(Engine::GitLex, "https://repolex.ai/0rchard/juniper7/".into());
         d
     }
 
     #[test]
     fn a_squaddie_is_found_by_name_and_never_by_a_first_commit_id() {
         let d = dir();
-        assert_eq!(d.resolve("m4xx").unwrap().id, "b5f080");
-        assert_eq!(d.resolve("m4xx").unwrap().root(), Some("https://repolex.ai/7r1pl3f0rc3/m4xx/"));
-        assert_eq!(d.resolve("m4xx").unwrap().stores.len(), 2);
-        assert!(matches!(d.resolve("s3lk13"), Err(ResolveError::Unknown)));
-        for hex in ["b5f080", "b5f080a1", "b5f080a1bd3c1c143c7397f8835157363e990d7b", "000000"] {
+        assert_eq!(d.resolve("juniper7").unwrap().id, "a1b2c3");
+        assert_eq!(d.resolve("juniper7").unwrap().root(), Some("https://repolex.ai/0rchard/juniper7/"));
+        assert_eq!(d.resolve("juniper7").unwrap().stores.len(), 2);
+        assert!(matches!(d.resolve("r0wan"), Err(ResolveError::Unknown)));
+        for hex in ["a1b2c3", "a1b2c3d4", "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678", "000000"] {
             assert_eq!(d.resolve(hex).unwrap_err(), ResolveError::Unknown, "{hex}");
         }
         for bad in ["", "zz zz", "../../etc/passwd"] {
@@ -331,11 +331,11 @@ mod tests {
     #[test]
     fn what_is_shown_of_a_squaddie_carries_no_first_commit_id() {
         let shown = serde_json::to_string(d_me()).unwrap();
-        assert!(shown.contains("\"name\":\"m4xx\"") && !shown.contains("b5f080"), "{shown}");
+        assert!(shown.contains("\"name\":\"juniper7\"") && !shown.contains("a1b2c3"), "{shown}");
     }
 
     fn d_me() -> &'static Squaddie {
-        Box::leak(Box::new(dir().resolve("m4xx").unwrap().clone()))
+        Box::leak(Box::new(dir().resolve("juniper7").unwrap().clone()))
     }
 
     #[test]
@@ -346,8 +346,8 @@ mod tests {
     #[test]
     fn shared_short_ids_are_not_routed() {
         let mut d = dir();
-        d.add(Engine::GitLex, "b5f080ffffffffffffffffffffffffffffffffff".into(), None, None);
-        assert_eq!(d.resolve("m4xx").unwrap_err(), ResolveError::Unknown);
-        assert!(d.listed().iter().all(|a| a.id != "b5f080"));
+        d.add(Engine::GitLex, "a1b2c3ffffffffffffffffffffffffffffffffff".into(), None, None);
+        assert_eq!(d.resolve("juniper7").unwrap_err(), ResolveError::Unknown);
+        assert!(d.listed().iter().all(|a| a.id != "a1b2c3"));
     }
 }

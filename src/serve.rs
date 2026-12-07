@@ -135,11 +135,11 @@ async fn find(engines: &Engines, id: &str) -> Result<(Directory, Squaddie), Resp
         Err(ResolveError::Malformed) => {
             return Err(err(
                 StatusCode::BAD_REQUEST,
-                format!("{id:?} is not a name. A squaddie is named by its user name, such as m4xx. GET /squad lists them"),
+                format!("{id:?} is not a name. A squaddie is named by its user name, such as juniper7. GET /squad lists them"),
             ))
         }
         Err(ResolveError::Unknown) => {
-            return Err(err(StatusCode::NOT_FOUND, format!("nobody is named {id}. A squaddie is named by its user name, such as m4xx, never by a first-commit id. GET /squad lists them")))
+            return Err(err(StatusCode::NOT_FOUND, format!("nobody is named {id}. A squaddie is named by its user name, such as juniper7, never by a first-commit id. GET /squad lists them")))
         }
         Err(ResolveError::CannotTell(down)) => {
             return Err(err(
