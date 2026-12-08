@@ -51,6 +51,17 @@ pub struct Ontology {
 
 const STACK: [&str; 6] = ["subtexture", "git-lex", "pan", "ravel", "horae", "punctum"];
 
+/// The same six, built into the binary, used when no folder is given. See
+/// ontology/README.md for where they come from.
+const BUILT_IN: [(&str, &str); 6] = [
+    ("subtexture", include_str!("../ontology/subtexture/subtexture.ttl")),
+    ("git-lex", include_str!("../ontology/git-lex/git-lex.ttl")),
+    ("pan", include_str!("../ontology/pan/pan.ttl")),
+    ("ravel", include_str!("../ontology/ravel/ravel.ttl")),
+    ("horae", include_str!("../ontology/horae/horae.ttl")),
+    ("punctum", include_str!("../ontology/punctum/punctum.ttl")),
+];
+
 #[derive(Default)]
 pub struct Graphs {
     ontology: OnceLock<Ontology>,
@@ -62,25 +73,40 @@ impl Graphs {
     /// `<dir>/<name>/<name>.ttl`. Called once at start. One that is missing
     /// or does not parse is named in /health; the rest are still used.
     pub fn load_ontologies(&self, dir: &std::path::Path) {
+        let files = STACK.map(|name| {
+            let path = dir.join(name).join(format!("{name}.ttl"));
+            (name, std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display())))
+        });
+        self.load(json!({ "source": "folder", "folder": dir }), files.to_vec());
+    }
+
+    /// Use the ontologies built into the binary. Called at start when no
+    /// folder is given.
+    pub fn load_built_in(&self) {
+        self.load(json!({ "source": "built-in" }), BUILT_IN.iter().map(|(n, t)| (*n, Ok(t.to_string()))).collect());
+    }
+
+    fn load(&self, mut status: Value, files: Vec<(&'static str, Result<String, String>)>) {
         let mut texts = Vec::new();
         let (mut read, mut problems) = (Vec::new(), Vec::new());
-        for name in STACK {
-            let path = dir.join(name).join(format!("{name}.ttl"));
-            match std::fs::read_to_string(&path) {
+        for (name, text) in files {
+            match text {
                 // Each is tried alone first, so one bad file is named and left out.
                 Ok(t) => match calamus::ontology::Index::from_turtle(&[t.as_str()], &[]) {
                     Ok(_) => {
                         texts.push(t);
                         read.push(name);
                     }
-                    Err(e) => problems.push(format!("{}: {e}", path.display())),
+                    Err(e) => problems.push(format!("{name}: {e}")),
                 },
-                Err(e) => problems.push(format!("{}: {e}", path.display())),
+                Err(e) => problems.push(e),
             }
         }
         let refs: Vec<&str> = texts.iter().map(String::as_str).collect();
         let index = calamus::ontology::Index::from_turtle(&refs, &["https://repolex.ai/ontology/subtexture/"]).unwrap_or_default();
-        let status = json!({ "folder": dir, "read": read, "properties_and_classes": index.len(), "problems": problems });
+        status["read"] = json!(read);
+        status["properties_and_classes"] = json!(index.len());
+        status["problems"] = json!(problems);
         tracing::info!("ontologies: {status}");
         let _ = self.ontology.set(Ontology { index, status });
     }
@@ -176,6 +202,17 @@ pub async fn gather(engines: &Engines, who: &[String]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_built_in_ontologies_all_read() {
+        let g = Graphs::default();
+        g.load_built_in();
+        let status = &g.ontology().unwrap().status;
+        assert_eq!(status["source"], "built-in");
+        assert_eq!(status["read"].as_array().unwrap().len(), 6, "{status}");
+        assert!(status["problems"].as_array().unwrap().is_empty(), "{status}");
+        assert!(status["properties_and_classes"][0].as_u64().is_some_and(|n| n > 0), "{status}");
+    }
 
     #[test]
     fn a_store_address_has_no_host_or_port_and_reads_back() {
