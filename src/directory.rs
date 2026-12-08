@@ -177,16 +177,21 @@ impl Directory {
                         let hex = entry.id.len() >= SHORT && is_hex(&entry.id);
                         let by_name = entry.username.clone().or_else(|| (!hex && calamus::names::is_name(&entry.id)).then(|| entry.id.clone()));
                         if let Some(n) = by_name.as_deref() {
-                            let known = dir.squaddies.values().any(|s| s.username.as_deref() == Some(n));
+                            // A store is its squad and its name together: two
+                            // squads may each have a store of the same name.
+                            let org = entry.squad.clone();
+                            let same = |s: &Squaddie| s.username.as_deref() == Some(n) && s.squad == org;
+                            let known = dir.squaddies.values().any(same);
                             if !known && !hex {
                                 // The first daemon to name this one. The key is
-                                // the name; there is no id to key by.
-                                dir.squaddies.insert(format!("name:{n}"), Squaddie {
-                                    id: format!("name:{n}"),
+                                // the squad and name; there is no id to key by.
+                                let key = format!("name:{}/{n}", org.as_deref().unwrap_or(""));
+                                dir.squaddies.insert(key.clone(), Squaddie {
+                                    id: key,
                                     genesis: None,
                                     name: entry.name.clone(),
                                     username: Some(n.to_string()),
-                                    squad: None,
+                                    squad: org.clone(),
                                     folder: None,
                                     roots: BTreeMap::new(),
                                     stores: BTreeMap::new(),
@@ -194,7 +199,7 @@ impl Directory {
                                 });
                             }
                             if known || !hex {
-                                let squaddie = dir.squaddies.values_mut().find(|s| s.username.as_deref() == Some(n)).expect("just found or made");
+                                let squaddie = dir.squaddies.values_mut().find(|s| same(s)).expect("just found or made");
                                 if squaddie.stores.contains_key(&engine) {
                                     tracing::warn!(engine = engine.name(), name = n, "daemon listed two stores by this name; the second is skipped");
                                     continue;
@@ -313,11 +318,24 @@ impl Directory {
 
     /// Turn the name a caller sent into one squaddie, or refuse. Only a
     /// name is accepted. A first-commit id, short or long, is not a name.
+    /// The same name in two squads is ambiguous here; `resolve_in` names
+    /// the squad too.
     pub fn resolve(&self, name: &str) -> Result<&Squaddie, ResolveError> {
-        if name.is_empty() || name.len() > 64 || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
+        self.resolve_where(None, name)
+    }
+
+    /// The store with this name in this squad: the pair is what identifies
+    /// a store, so this is what a path with both in it uses.
+    pub fn resolve_in(&self, squad: &str, name: &str) -> Result<&Squaddie, ResolveError> {
+        self.resolve_where(Some(squad), name)
+    }
+
+    fn resolve_where(&self, squad: Option<&str>, name: &str) -> Result<&Squaddie, ResolveError> {
+        let fits = |w: &str| !w.is_empty() && w.len() <= 64 && w.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
+        if !fits(name) || squad.is_some_and(|s| !fits(s)) {
             return Err(ResolveError::Malformed);
         }
-        let mut named = self.listed().into_iter().filter(|a| a.label() == Some(name));
+        let mut named = self.listed().into_iter().filter(|a| a.label() == Some(name) && squad.map_or(true, |s| a.squad.as_deref() == Some(s)));
         match (named.next(), named.next()) {
             (Some(squaddie), None) => Ok(squaddie),
             (Some(_), Some(_)) => Err(ResolveError::Ambiguous),
@@ -369,6 +387,29 @@ mod tests {
 
     fn d_me() -> &'static Squaddie {
         Box::leak(Box::new(dir().resolve("juniper7").unwrap().clone()))
+    }
+
+    #[test]
+    fn the_same_name_in_two_squads_is_two_stores() {
+        let mut d = dir();
+        for (key, squad) in [("name:0rchard/wr3n", "0rchard"), ("name:harbor/wr3n", "harbor")] {
+            d.squaddies.insert(key.into(), Squaddie {
+                id: key.into(),
+                genesis: None,
+                name: None,
+                username: Some("wr3n".into()),
+                squad: Some(squad.into()),
+                folder: None,
+                roots: BTreeMap::new(),
+                stores: BTreeMap::new(),
+                as_of: BTreeMap::new(),
+            });
+        }
+        assert_eq!(d.resolve_in("0rchard", "wr3n").unwrap().id, "name:0rchard/wr3n");
+        assert_eq!(d.resolve_in("harbor", "wr3n").unwrap().id, "name:harbor/wr3n");
+        assert_eq!(d.resolve("wr3n").unwrap_err(), ResolveError::Ambiguous);
+        assert_eq!(d.resolve_in("elsewhere", "wr3n").unwrap_err(), ResolveError::Unknown);
+        assert_eq!(d.resolve_in("../x", "wr3n").unwrap_err(), ResolveError::Malformed);
     }
 
     #[test]

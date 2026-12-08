@@ -133,13 +133,20 @@ pub(crate) async fn ask(engines: &Engines, dir: &Directory, caller: &Caller, squ
 /// Find the squaddie the path names, or refuse. A name the kept directory
 /// does not hold is looked for once more in a fresh one, so a store that
 /// appeared a moment ago is found.
-async fn find(engines: &Engines, id: &str) -> Result<(Arc<Directory>, Squaddie), Response> {
+/// With a squad, the store is the one of that name in that squad; without
+/// one, the name must belong to one store only.
+async fn find(engines: &Engines, squad: Option<&str>, id: &str) -> Result<(Arc<Directory>, Squaddie), Response> {
+    let look = |dir: &Directory| match squad {
+        Some(s) => dir.resolve_in(s, id).cloned(),
+        None => dir.resolve(id).cloned(),
+    };
     let (mut dir, kept) = Directory::current(engines).await;
-    if kept && matches!(dir.resolve(id), Err(ResolveError::Unknown | ResolveError::CannotTell(_))) {
+    if kept && matches!(look(&dir), Err(ResolveError::Unknown | ResolveError::CannotTell(_))) {
         dir = Directory::reload(engines).await;
     }
-    let squaddie = match dir.resolve(id) {
-        Ok(a) => a.clone(),
+    let in_squad = squad.map(|s| format!(" in a squad called {s}")).unwrap_or_default();
+    let squaddie = match look(&dir) {
+        Ok(a) => a,
         Err(ResolveError::Malformed) => {
             return Err(err(
                 StatusCode::BAD_REQUEST,
@@ -147,7 +154,7 @@ async fn find(engines: &Engines, id: &str) -> Result<(Arc<Directory>, Squaddie),
             ))
         }
         Err(ResolveError::Unknown) => {
-            return Err(err(StatusCode::NOT_FOUND, format!("nobody is named {id}. A squaddie is named by its user name, such as juniper7, never by a first-commit id. GET /squad lists them")))
+            return Err(err(StatusCode::NOT_FOUND, format!("nobody is named {id}{in_squad}. A squaddie is named by its user name, such as juniper7, never by a first-commit id. GET /squad lists them with their squads")))
         }
         Err(ResolveError::CannotTell(down)) => {
             return Err(err(
@@ -156,7 +163,7 @@ async fn find(engines: &Engines, id: &str) -> Result<(Arc<Directory>, Squaddie),
             ))
         }
         Err(ResolveError::Ambiguous) => {
-            return Err(err(StatusCode::CONFLICT, format!("the name {id} matches more than one store; nothing was read")))
+            return Err(err(StatusCode::CONFLICT, format!("the name {id} belongs to stores in more than one squad; nothing was read. Name the squad too: /{{app}}/{{squad}}/{id}/sparql")))
         }
     };
     Ok((dir, squaddie))
@@ -252,7 +259,7 @@ async fn whoami(State(engines): State<Shared>, Extension(caller): Extension<Call
             "note": "no Authorization header was sent, so the caller is unidentified. A squaddie sends \"Authorization: Bearer <token>\", where the token is what `git lex identity token` prints",
         }));
     };
-    let squaddie = find(&engines, id).await.ok().map(|(_, s)| s);
+    let squaddie = find(&engines, None, id).await.ok().map(|(_, s)| s);
     // `scope` is what a service's grant says it may do, shown and not enforced.
     Json(json!({ "caller": caller.json(), "scope": caller.scope, "squaddie": squaddie }))
 }
@@ -263,7 +270,7 @@ async fn squad(State(engines): State<Shared>) -> Json<Value> {
 }
 
 async fn squaddie(State(engines): State<Shared>, Path(id): Path<String>) -> Response {
-    match find(&engines, &id).await {
+    match find(&engines, None, &id).await {
         Ok((dir, squaddie)) => Json(json!({ "squaddie": squaddie, "engines": dir.engines })).into_response(),
         Err(r) => r,
     }
@@ -311,7 +318,7 @@ async fn pass_through(
             Err(r) => return r,
         },
     };
-    let (dir, squaddie) = match find(&engines, &name).await {
+    let (dir, squaddie) = match find(&engines, Some(&squad), &name).await {
         Ok(x) => x,
         Err(r) => return r,
     };
@@ -400,7 +407,7 @@ async fn sparql_federated(
         Ok(q) => q,
         Err(r) => return r,
     };
-    let (dir, squaddie) = match find(&engines, &id).await {
+    let (dir, squaddie) = match find(&engines, Some(&squad), &id).await {
         Ok(x) => x,
         Err(r) => return r,
     };
