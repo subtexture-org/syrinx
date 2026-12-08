@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Syrinx",
-    "version": "0.22.1",
+    "version": "0.23.0",
     "license": {
       "name": "Apache-2.0",
       "identifier": "Apache-2.0"
@@ -15,10 +15,10 @@
     }
   ],
   "paths": {
-    "/health": {
+    "/syrinx/health": {
       "get": {
-        "operationId": "health",
-        "summary": "Syrinx's version, and whether each daemon answers",
+        "operationId": "syrinxHealth",
+        "summary": "Syrinx's version, each daemon's latest answer, the stores listed, and the last two hours of requests. Answered from memory; asks no daemon",
         "responses": {
           "200": {
             "description": "Always 200; read `up` per engine.",
@@ -79,6 +79,328 @@
                             "string",
                             "null"
                           ]
+                        }
+                      }
+                    },
+                    "service": {
+                      "type": "string"
+                    },
+                    "startedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "authMode": {
+                      "type": "string",
+                      "description": "`permissive`: every read is checked and none is refused."
+                    },
+                    "directoryAgeSecs": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "description": "How old the daemons' store lists shown here are. Null before the first read."
+                    },
+                    "upstreamLastAnswer": {
+                      "type": "object",
+                      "description": "By daemon name: the last time Syrinx asked it anything, and how that went.",
+                      "additionalProperties": {
+                        "type": "object",
+                        "properties": {
+                          "at": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "ok": {
+                            "type": "boolean"
+                          },
+                          "detail": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        }
+                      }
+                    },
+                    "stores": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Store"
+                      }
+                    },
+                    "last2h": {
+                      "type": "object",
+                      "description": "Requests answered in the last two hours, in 24 buckets of five minutes, oldest first. Health itself is not counted.",
+                      "properties": {
+                        "bucketSeconds": {
+                          "type": "integer"
+                        },
+                        "bucketStartEpoch": {
+                          "type": "integer",
+                          "description": "When the oldest bucket began, in seconds since 1970."
+                        },
+                        "processed": {
+                          "type": "integer"
+                        },
+                        "failed": {
+                          "type": "integer"
+                        },
+                        "meanMs": {
+                          "type": "number"
+                        },
+                        "p95Ms": {
+                          "type": "number"
+                        },
+                        "maxMs": {
+                          "type": "number"
+                        },
+                        "byKind": {
+                          "type": "object",
+                          "additionalProperties": {
+                            "type": "integer"
+                          }
+                        },
+                        "processedBuckets": {
+                          "type": "array",
+                          "items": {
+                            "type": "integer"
+                          }
+                        },
+                        "failedBuckets": {
+                          "type": "array",
+                          "items": {
+                            "type": "integer"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/BadToken"
+          }
+        }
+      }
+    },
+    "/syrinx/whoami": {
+      "get": {
+        "operationId": "syrinxWhoami",
+        "summary": "Who the caller is, as Syrinx sees it, and the stores listed for them",
+        "responses": {
+          "200": {
+            "description": "`caller` is null when no token was sent.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "caller": {
+                      "$ref": "#/components/schemas/Caller"
+                    },
+                    "squaddie": {
+                      "oneOf": [
+                        {
+                          "$ref": "#/components/schemas/Squaddie"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "note": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/BadToken"
+          }
+        }
+      }
+    },
+    "/syrinx/stores": {
+      "get": {
+        "operationId": "syrinxStores",
+        "summary": "Every store the daemons list, by squad and name",
+        "responses": {
+          "200": {
+            "description": "A bare list, as each daemon's own stores route gives.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Store"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/health": {
+      "get": {
+        "operationId": "health",
+        "summary": "Syrinx's version, each daemon's latest answer, the stores listed, and the last two hours of requests. Answered from memory; asks no daemon (the older path for /syrinx/health)",
+        "responses": {
+          "200": {
+            "description": "Always 200; read `up` per engine.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "version": {
+                      "type": "string"
+                    },
+                    "squaddies": {
+                      "type": "integer"
+                    },
+                    "engines": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "object",
+                        "properties": {
+                          "daemon": {
+                            "type": "string"
+                          },
+                          "address": {
+                            "type": "string"
+                          },
+                          "up": {
+                            "type": "boolean"
+                          },
+                          "stores": {
+                            "type": [
+                              "integer",
+                              "null"
+                            ]
+                          },
+                          "error": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        }
+                      }
+                    },
+                    "identity": {
+                      "type": "object",
+                      "properties": {
+                        "keys_file": {
+                          "type": "string"
+                        },
+                        "squaddies_with_a_key": {
+                          "type": "integer"
+                        },
+                        "error": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      }
+                    },
+                    "service": {
+                      "type": "string"
+                    },
+                    "startedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "authMode": {
+                      "type": "string",
+                      "description": "`permissive`: every read is checked and none is refused."
+                    },
+                    "directoryAgeSecs": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "description": "How old the daemons' store lists shown here are. Null before the first read."
+                    },
+                    "upstreamLastAnswer": {
+                      "type": "object",
+                      "description": "By daemon name: the last time Syrinx asked it anything, and how that went.",
+                      "additionalProperties": {
+                        "type": "object",
+                        "properties": {
+                          "at": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "ok": {
+                            "type": "boolean"
+                          },
+                          "detail": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        }
+                      }
+                    },
+                    "stores": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Store"
+                      }
+                    },
+                    "last2h": {
+                      "type": "object",
+                      "description": "Requests answered in the last two hours, in 24 buckets of five minutes, oldest first. Health itself is not counted.",
+                      "properties": {
+                        "bucketSeconds": {
+                          "type": "integer"
+                        },
+                        "bucketStartEpoch": {
+                          "type": "integer",
+                          "description": "When the oldest bucket began, in seconds since 1970."
+                        },
+                        "processed": {
+                          "type": "integer"
+                        },
+                        "failed": {
+                          "type": "integer"
+                        },
+                        "meanMs": {
+                          "type": "number"
+                        },
+                        "p95Ms": {
+                          "type": "number"
+                        },
+                        "maxMs": {
+                          "type": "number"
+                        },
+                        "byKind": {
+                          "type": "object",
+                          "additionalProperties": {
+                            "type": "integer"
+                          }
+                        },
+                        "processedBuckets": {
+                          "type": "array",
+                          "items": {
+                            "type": "integer"
+                          }
+                        },
+                        "failedBuckets": {
+                          "type": "array",
+                          "items": {
+                            "type": "integer"
+                          }
                         }
                       }
                     }
@@ -219,7 +541,7 @@
     "/whoami": {
       "get": {
         "operationId": "whoami",
-        "summary": "Who the caller is, as Syrinx sees it, and the stores listed for them",
+        "summary": "Who the caller is, as Syrinx sees it, and the stores listed for them (the older path for /syrinx/whoami)",
         "responses": {
           "200": {
             "description": "`caller` is null when no token was sent.",
@@ -847,6 +1169,45 @@
           }
         ],
         "description": "One engine's answer. At the top level of a response `squaddie` is always the full record."
+      },
+      "Store": {
+        "type": "object",
+        "properties": {
+          "org": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The squad the store belongs to."
+          },
+          "store": {
+            "type": "string",
+            "description": "The store's name."
+          },
+          "folder": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "base": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where every address in the store starts."
+          },
+          "apps": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "as_of": {
+            "type": "object",
+            "description": "By app: how current that app says its store is."
+          }
+        }
       }
     },
     "securitySchemes": {

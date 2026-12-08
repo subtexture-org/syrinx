@@ -1,8 +1,10 @@
 //! Syrinx's HTTP surface. Every route is a read.
 //!
-//!   GET  /health                           Syrinx, and whether each daemon answers
+//!   GET  /syrinx/health                    Syrinx, the daemons' latest answers, the last two hours
+//!   GET  /syrinx/whoami                    who the caller is, as Syrinx sees it
+//!   GET  /syrinx/stores                    every store the daemons list, by squad and name
+//!   GET  /health, /whoami                  the same two, on their older paths
 //!   GET  /openapi.json                     this surface, described in OpenAPI 3.1
-//!   GET  /whoami                           who the caller is, as Syrinx sees it
 //!   GET  /squad                            the members of the squad, and which apps hold a store for each
 //!   GET  /squad/{name}                     one of them
 //!   POST /syrinx/{squad}/{name}/sparql     one SPARQL question with SERVICE blocks, joined here
@@ -160,18 +162,82 @@ async fn find(engines: &Engines, id: &str) -> Result<(Arc<Directory>, Squaddie),
     Ok((dir, squaddie))
 }
 
+/// When this process began serving, for /syrinx/health.
+static STARTED: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+/// True while a background read of the daemons' lists is under way.
+static REFRESHING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Read the daemons' lists again without making anyone wait for it. One
+/// read at a time: a second call while one runs does nothing.
+fn refresh_in_background(engines: &Shared) {
+    use std::sync::atomic::Ordering;
+    if REFRESHING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let engines = Arc::clone(engines);
+    tokio::spawn(async move {
+        Directory::reload(&engines).await;
+        REFRESHING.store(false, Ordering::SeqCst);
+    });
+}
+
+/// Every store the daemons list that has a name: its squad (`org`), its
+/// name (`store`), the folder and address it reports, which apps hold it,
+/// and how current each app says it is.
+fn stores_of(dir: &Directory) -> Vec<Value> {
+    dir.listed()
+        .into_iter()
+        .filter_map(|s| {
+            let store = s.label()?;
+            Some(json!({
+                "org": s.squad,
+                "store": store,
+                "folder": s.folder,
+                "base": s.root(),
+                "apps": s.stores.keys().collect::<Vec<_>>(),
+                "as_of": s.as_of,
+            }))
+        })
+        .collect()
+}
+
+/// Answered from memory alone: this asks no daemon and waits for nothing.
+/// What it says of the daemons is what they last answered; when that is
+/// more than a few seconds old a fresh read is started behind it, for the
+/// next call to show.
 async fn health(State(engines): State<Shared>, Extension(identity): Extension<Arc<Identity>>) -> Json<Value> {
-    let (dir, _) = Directory::current(&engines).await;
+    let last = engines.directory.last();
+    if last.as_ref().map_or(true, |(age, _)| *age >= Directory::FRESH) {
+        refresh_in_background(&engines);
+    }
+    let (age, dir) = match &last {
+        Some((age, dir)) => (Some(age.as_secs()), Some(dir)),
+        None => (None, None),
+    };
     Json(json!({
         "ok": true,
+        "service": "syrinx",
         "version": env!("CARGO_PKG_VERSION"),
+        "startedAt": STARTED.get(),
+        "authMode": "permissive",
         "identity": identity.status(),
-        "squaddies": dir.squad().len(),
-        "other_stores": dir.listed().len() - dir.squad().len(),
-        "engines": dir.engines,
+        "directoryAgeSecs": age,
+        "squaddies": dir.map(|d| d.squad().len()),
+        "other_stores": dir.map(|d| d.listed().len() - d.squad().len()),
+        "engines": dir.map(|d| json!(d.engines)).unwrap_or_else(|| json!({})),
+        "upstreamLastAnswer": engines.last_answers(),
+        "stores": dir.map(|d| stores_of(d)).unwrap_or_default(),
+        "last2h": engines.recent.status(),
         "graphs": engines.graphs.status(),
         "access": engines.watch.status(),
     }))
+}
+
+/// Every store the daemons list, as a bare list like each daemon's own.
+async fn stores(State(engines): State<Shared>) -> Json<Value> {
+    let (dir, _) = Directory::current(&engines).await;
+    Json(Value::Array(stores_of(&dir)))
 }
 
 /// Who the caller is, as Syrinx sees it, and the stores listed for them.
@@ -396,12 +462,16 @@ async fn openapi() -> Response {
 
 
 async fn not_found() -> Response {
-    err(StatusCode::NOT_FOUND, "no such route. GET /health, GET /openapi.json, GET /whoami, GET /squad, GET /squad/{name}; POST /syrinx/{squad}/{name}/sparql for a query joined across stores; POST /git-lex/{squad}/{name}/query for a stored query; and anything under /git-lex/, /pan/, /ravel/, /horae/ or /punctum/ that reads, on the same path that daemon answers on its own port, such as POST /pan/{squad}/{name}/sparql")
+    err(StatusCode::NOT_FOUND, "no such route. GET /syrinx/health, GET /syrinx/whoami, GET /syrinx/stores, GET /openapi.json, GET /squad, GET /squad/{name}; POST /syrinx/{squad}/{name}/sparql for a query joined across stores; POST /git-lex/{squad}/{name}/query for a stored query; and anything under /git-lex/, /pan/, /ravel/, /horae/ or /punctum/ that reads, on the same path that daemon answers on its own port, such as POST /pan/{squad}/{name}/sparql")
 }
 
 /// Every route that answers a question, with its method. The OpenAPI
 /// description must list exactly these.
-const ROUTES: [(&str, &str); 10] = [
+#[cfg(test)]
+const ROUTES: [(&str, &str); 13] = [
+    ("get", "/syrinx/health"),
+    ("get", "/syrinx/whoami"),
+    ("get", "/syrinx/stores"),
     ("get", "/health"),
     ("get", "/openapi.json"),
     ("get", "/whoami"),
@@ -438,18 +508,49 @@ async fn gate(Extension(identity): Extension<Arc<Identity>>, mut req: Request, n
     }
 }
 
+/// Which line of the two-hour count a request belongs on. None: not
+/// counted (health and the description of the routes).
+fn kind(path: &str) -> Option<&'static str> {
+    let mut parts = path.trim_start_matches('/').split('/');
+    let (first, second) = (parts.next().unwrap_or(""), parts.next());
+    match (first, second) {
+        ("health" | "openapi.json", _) | ("syrinx", Some("health")) => None,
+        ("whoami" | "squad", _) | ("syrinx", Some("whoami" | "stores")) => Some("directory"),
+        ("syrinx", _) => Some("sparql"),
+        (app, _) => Some(Engine::parse(app).map(Engine::name).unwrap_or("other")),
+    }
+}
+
+/// Counts each request for the `last2h` block: its kind, whether Syrinx or
+/// a daemon failed (a 5xx answer), and how long the answer took to start.
+async fn count(State(engines): State<Shared>, req: Request, next: Next) -> Response {
+    let kind = kind(req.uri().path());
+    let started = std::time::Instant::now();
+    let resp = next.run(req).await;
+    if let Some(kind) = kind {
+        engines.recent.note(kind, resp.status().is_server_error(), started.elapsed().as_secs_f64() * 1000.0);
+    }
+    resp
+}
+
 pub fn router(engines: Engines, identity: Identity) -> Router {
+    let engines = Arc::new(engines);
+    STARTED.get_or_init(|| chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true));
     Router::new()
-        .route(ROUTES[0].1, get(health))
-        .route(ROUTES[1].1, get(openapi))
-        .route(ROUTES[2].1, get(whoami))
-        .route(ROUTES[3].1, get(squad))
-        .route(ROUTES[4].1, get(squaddie))
-        .route(ROUTES[5].1, post(sparql_federated))
-        .route(ROUTES[6].1, post(pass_through).get(pass_through))
-        .route(ROUTES[8].1, post(stored_query).get(forward))
+        .route("/syrinx/health", get(health))
+        .route("/syrinx/whoami", get(whoami))
+        .route("/syrinx/stores", get(stores))
+        .route("/health", get(health))
+        .route("/openapi.json", get(openapi))
+        .route("/whoami", get(whoami))
+        .route("/squad", get(squad))
+        .route("/squad/{name}", get(squaddie))
+        .route("/syrinx/{squad}/{name}/sparql", post(sparql_federated))
+        .route("/{app}/{squad}/{name}/sparql", post(pass_through).get(pass_through))
+        .route("/git-lex/{squad}/{name}/query", post(stored_query).get(forward))
         .fallback(forward)
-        .with_state(Arc::new(engines))
+        .layer(middleware::from_fn_with_state(Arc::clone(&engines), count))
+        .with_state(engines)
         .layer(middleware::from_fn(gate))
         .layer(Extension(Arc::new(identity)))
 }
@@ -469,6 +570,12 @@ pub async fn serve(bind: &str, port: u16, engines: Engines, identity: Identity, 
             }
         });
     }
+    // The first read of the daemons' lists, so /syrinx/health has something
+    // to show from the start.
+    let first = engines.clone();
+    tokio::spawn(async move {
+        Directory::reload(&first).await;
+    });
     let listener = tokio::net::TcpListener::bind(&addr).await?;
     tracing::info!(
         "syrinx listening on http://{addr}; gitlexd {}, pand {}, raveld {}, horaed {}, punctumd {}",
@@ -505,6 +612,17 @@ mod tests {
         described.sort();
         routed.sort();
         assert_eq!(described, routed);
+    }
+
+    #[test]
+    fn health_is_not_counted_and_every_other_request_has_a_kind() {
+        assert_eq!(kind("/syrinx/health"), None);
+        assert_eq!(kind("/health"), None);
+        assert_eq!(kind("/syrinx/stores"), Some("directory"));
+        assert_eq!(kind("/syrinx/0rchard/juniper7/sparql"), Some("sparql"));
+        assert_eq!(kind("/pan/0rchard/juniper7/sparql"), Some("pan"));
+        assert_eq!(kind("/git-lex/stores"), Some("git-lex"));
+        assert_eq!(kind("/nothing-here"), Some("other"));
     }
 
 }
