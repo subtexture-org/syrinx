@@ -17,7 +17,7 @@ mod serve;
     name = "syrinx",
     version,
     about = "One address for the subtexture stack: asks gitlexd, pand, raveld, horaed and punctumd about one squaddie. Read-only.",
-    long_about = "One address for the subtexture stack: asks gitlexd, pand, raveld, horaed and punctumd about one squaddie. Read-only.\n\n`query '<id>'` runs a stored query: a Query document saved in your soul or delivered by a kit.\n`sparql \"<text>\"` runs SPARQL you type."
+    long_about = "One address for the subtexture stack: asks gitlexd, pand, raveld, horaed and punctumd about one squaddie. Read-only.\n\n`query '<id>'` runs a stored query: a Query document saved in your soul or delivered by a kit.\n`sparql \"<text>\"` runs SPARQL you type.\n\nA Pan image's file: GET http://127.0.0.1:7405/pan/media/<id>, by its bare id.\n`syrinx guide` shows how to query each store, and QUERYING PAN goes from an image id to its facts, its set and its file."
 )]
 struct Cli {
     #[command(subcommand)]
