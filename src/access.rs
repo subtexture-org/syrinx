@@ -247,18 +247,18 @@ mod tests {
 
     #[test]
     fn an_answer_names_its_caller_by_squaddie_and_actor() {
-        let me = Caller { squaddie: Some("m4xx".into()), ..Default::default() };
-        let through = Caller { squaddie: Some("m4xx".into()), actor: Some("subtexture-ui".into()), ..Default::default() };
-        assert_eq!(me.json(), json!({ "squaddie": "m4xx", "actor": null }));
-        assert_eq!(through.json(), json!({ "squaddie": "m4xx", "actor": "subtexture-ui" }));
+        let me = Caller { squaddie: Some("juniper7".into()), ..Default::default() };
+        let through = Caller { squaddie: Some("juniper7".into()), actor: Some("subtexture-ui".into()), ..Default::default() };
+        assert_eq!(me.json(), json!({ "squaddie": "juniper7", "actor": null }));
+        assert_eq!(through.json(), json!({ "squaddie": "juniper7", "actor": "subtexture-ui" }));
     }
 
     fn proven(user: &str, genesis: &str) -> Caller {
         let p = tessera::Caller {
-            subject: format!("https://repolex.ai/7r1pl3f0rc3/{user}/soul/Soul/{user}"),
+            subject: format!("https://repolex.ai/0rchard/{user}/soul/Soul/{user}"),
             genesis: genesis.into(),
             username: Some(user.into()),
-            squad: Some("7r1pl3f0rc3".into()),
+            squad: Some("0rchard".into()),
             actor: None,
             scope: None,
             expires: 0,
@@ -269,18 +269,18 @@ mod tests {
     fn store(visibility: &str, readable_by: Option<&str>) -> (Squaddie, Gathered) {
         use oxrdf::{GraphName, Literal, NamedNode, Quad};
         let s = Squaddie {
-            id: "b5f080".into(),
-            genesis: Some("b5f080aa".into()),
+            id: "a1b2c3".into(),
+            genesis: Some("a1b2c3dd".into()),
             name: None,
-            username: Some("m4xx".into()), squad: None, folder: None,
-            roots: [(Engine::GitLex, "https://repolex.ai/7r1pl3f0rc3/m4xx/".to_string())].into(),
+            username: Some("juniper7".into()), squad: None, folder: None,
+            roots: [(Engine::GitLex, "https://repolex.ai/0rchard/juniper7/".to_string())].into(),
             stores: Default::default(),
             as_of: Default::default(),
         };
         let n = |x: &str| NamedNode::new(x).unwrap();
-        let (g, at) = (n("https://repolex.ai/7r1pl3f0rc3/m4xx/pan/NamedGraph/pan"), GraphName::NamedNode(n("https://repolex.ai/7r1pl3f0rc3/m4xx/pan/")));
+        let (g, at) = (n("https://repolex.ai/0rchard/juniper7/pan/NamedGraph/pan"), GraphName::NamedNode(n("https://repolex.ai/0rchard/juniper7/pan/")));
         let mut held = Gathered::default();
-        held.dataset.insert(&Quad::new(g.clone(), n("https://repolex.ai/ontology/pan/owner"), n("https://repolex.ai/7r1pl3f0rc3/m4xx/soul/Soul/m4xx"), at.clone()));
+        held.dataset.insert(&Quad::new(g.clone(), n("https://repolex.ai/ontology/pan/owner"), n("https://repolex.ai/0rchard/juniper7/soul/Soul/juniper7"), at.clone()));
         held.dataset.insert(&Quad::new(g.clone(), n("https://repolex.ai/ontology/pan/visibility"), Literal::new_simple_literal(visibility), at.clone()));
         if let Some(r) = readable_by {
             held.dataset.insert(&Quad::new(g, n("https://repolex.ai/ontology/pan/readableBy"), n(r), at));
@@ -291,17 +291,17 @@ mod tests {
     #[test]
     fn a_private_store_would_be_read_by_its_owner_and_nobody_else() {
         let (s, held) = store("private", None);
-        assert!(check(&proven("m4xx", "b5f080aa"), &s, Engine::Pan, &held).is_ok());
+        assert!(check(&proven("juniper7", "a1b2c3dd"), &s, Engine::Pan, &held).is_ok());
         // Known by the graph's stated owner too, not only by the first commit.
-        assert!(check(&proven("m4xx", "another"), &s, Engine::Pan, &held).is_ok());
-        assert!(check(&proven("w4r3z", "495d8c"), &s, Engine::Pan, &held).unwrap_err().contains("not permitted"));
+        assert!(check(&proven("juniper7", "another"), &s, Engine::Pan, &held).is_ok());
+        assert!(check(&proven("wr3n", "9e8d7c"), &s, Engine::Pan, &held).unwrap_err().contains("not permitted"));
         assert!(check(&Caller::default(), &s, Engine::Pan, &held).unwrap_err().contains("Bearer"));
     }
 
     #[test]
     fn a_store_shared_with_the_squad_would_be_read_by_a_squaddie() {
-        let (s, held) = store("shared", Some("https://repolex.ai/7r1pl3f0rc3"));
-        assert!(check(&proven("w4r3z", "495d8c"), &s, Engine::Pan, &held).is_ok());
+        let (s, held) = store("shared", Some("https://repolex.ai/0rchard"));
+        assert!(check(&proven("wr3n", "9e8d7c"), &s, Engine::Pan, &held).is_ok());
         assert!(check(&Caller::default(), &s, Engine::Pan, &held).is_err());
         let (s, held) = store("public", None);
         assert!(check(&Caller::default(), &s, Engine::Pan, &held).is_ok());
@@ -319,18 +319,18 @@ mod tests {
     fn a_store_with_no_descriptions_held_is_taken_as_private_to_its_owner() {
         let (s, held) = store("public", None);
         // Held for pan only: the same squaddie's ravel store describes nothing.
-        assert!(check(&proven("m4xx", "b5f080aa"), &s, Engine::Ravel, &held).is_ok());
-        assert!(check(&proven("w4r3z", "495d8c"), &s, Engine::Ravel, &held).unwrap_err().contains("no graph descriptions"));
+        assert!(check(&proven("juniper7", "a1b2c3dd"), &s, Engine::Ravel, &held).is_ok());
+        assert!(check(&proven("wr3n", "9e8d7c"), &s, Engine::Ravel, &held).unwrap_err().contains("no graph descriptions"));
     }
 
     #[test]
     fn a_would_be_refusal_is_written_down_and_the_read_goes_ahead() {
         let (s, held) = store("private", None);
         let watch = Watch::default();
-        assert!(allow(&watch, &proven("w4r3z", "495d8c"), &s, Engine::Pan, &held).is_ok());
-        assert!(allow(&watch, &proven("m4xx", "b5f080aa"), &s, Engine::Pan, &held).is_ok());
+        assert!(allow(&watch, &proven("wr3n", "9e8d7c"), &s, Engine::Pan, &held).is_ok());
+        assert!(allow(&watch, &proven("juniper7", "a1b2c3dd"), &s, Engine::Pan, &held).is_ok());
         let st = watch.status();
         assert_eq!((st["checked"].as_u64(), st["would_refuse"].as_u64()), (Some(2), Some(1)));
-        assert_eq!(st["recent_would_refuse"][0]["squaddie"], "m4xx");
+        assert_eq!(st["recent_would_refuse"][0]["squaddie"], "juniper7");
     }
 }

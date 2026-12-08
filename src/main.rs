@@ -122,7 +122,7 @@ enum Commands {
     /// query: a Query document saved in your soul or delivered by a kit.
     ///
     /// syrinx sparql "<sparql>"            your own stores (needs your token)
-    /// syrinx sparql <name> "<sparql>"     the stores of the one named, by user name (m4xx)
+    /// syrinx sparql <name> "<sparql>"     the stores of the one named, by user name (juniper7)
     /// syrinx sparql -                     the query from standard input
     ///
     /// The query names each store it asks in a SERVICE block
@@ -520,8 +520,8 @@ mod tests {
     #[test]
     fn the_caller_is_named_or_said_to_be_unidentified() {
         assert_eq!(caller_label(&serde_json::Value::Null), "unidentified");
-        assert_eq!(caller_label(&serde_json::json!({"squaddie": "m4xx", "actor": null})), "m4xx");
-        assert_eq!(caller_label(&serde_json::json!({"squaddie": "m4xx", "actor": "copia"})), "m4xx through copia");
+        assert_eq!(caller_label(&serde_json::json!({"squaddie": "juniper7", "actor": null})), "juniper7");
+        assert_eq!(caller_label(&serde_json::json!({"squaddie": "juniper7", "actor": "copia"})), "juniper7 through copia");
     }
 
     #[test]

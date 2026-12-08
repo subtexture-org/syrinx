@@ -103,8 +103,8 @@ impl DefaultServiceHandler for Handler {
         } else if let Some((found, engine)) = crate::graphs::store_of(&self.dir, name) {
             // A block for someone else's store is read against THAT store's
             // root, never the root of the squaddie in the request path
-            // (found by tr1pl3x, 2026-11-19: every block carried the path
-            // squaddie's BASE, which gitlexd refuses for another's store).
+            // (per tr1pl3x: every block used to carry the path squaddie's
+            // BASE, which gitlexd refuses for another's store).
             own_base = Some(found.roots.get(&engine).and_then(|r| oxiri::Iri::parse(r.clone()).ok()));
             (found.clone(), engine)
         } else {
@@ -248,7 +248,7 @@ fn services(p: &GraphPattern, base: Option<&oxiri::Iri<String>>, out: &mut Vec<(
 /// A SERVICE whose address is a variable has to be run once per row found so
 /// far, or the evaluator reaches it not knowing which store to call
 /// ("the variable encoding the service name is unbound"; tested against
-/// oxigraph 0.5.9, 2026-11-19). The caller writes the plain standard form,
+/// oxigraph 0.5.9). The caller writes the plain standard form,
 ///
 ///   { GRAPH ?store { ... }  SERVICE ?store { ... } }
 ///
@@ -465,8 +465,8 @@ mod tests {
         rows.next().unwrap().unwrap().get("x").is_some()
     }
 
-    /// Pins a fault in oxigraph's optimizer (sparopt 0.3.6 to 0.3.9, traced by
-    /// w4r3z-lex, 2026-11-13). It treats `+` as commutative and orders the
+    /// Pins a fault in oxigraph's optimizer (sparopt 0.3.6 to 0.3.9, per
+    /// w4r3z-lex). It treats `+` as commutative and orders the
     /// two sides by hash, and the evaluator has no case for duration +
     /// dateTime, so dateTime + duration is unbound for about half of all
     /// inputs, depending even on a variable's name. Subtraction is not

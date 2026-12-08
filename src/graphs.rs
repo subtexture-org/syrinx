@@ -10,7 +10,7 @@
 //! disk, and nothing a query fetches from a store is ever added to it.
 //!
 //! HOW IT IS LAID OUT. One store's descriptions sit in one named graph, and
-//! that graph's name is the store's own address (tr1pl3x, 2026-11-19):
+//! that graph's name is the store's own address (per tr1pl3x):
 //! `https://repolex.ai/{squad}/{user}/{engine}/`, or
 //! `https://repolex.ai/store/{name}/{engine}/` while a squaddie's stores have
 //! no {squad}/{user} address yet. No port and no host. So the standard pattern
@@ -180,22 +180,22 @@ mod tests {
     #[test]
     fn a_store_address_has_no_host_or_port_and_reads_back() {
         let mut dir = Directory { squaddies: Default::default(), engines: Default::default(), collisions: Default::default() };
-        let named = Squaddie { id: "b5f080".into(), genesis: None, name: None, username: Some("m4xx".into()), squad: None, folder: None, roots: [(Engine::GitLex, "https://repolex.ai/7r1pl3f0rc3/m4xx/".to_string())].into(), stores: Default::default(), as_of: Default::default() };
-        let old = Squaddie { id: "f41c0d".into(), roots: [(Engine::GitLex, "https://repolex.ai/".to_string())].into(), username: None, name: Some("commonplace".into()), ..named.clone() };
+        let named = Squaddie { id: "a1b2c3".into(), genesis: None, name: None, username: Some("juniper7".into()), squad: None, folder: None, roots: [(Engine::GitLex, "https://repolex.ai/0rchard/juniper7/".to_string())].into(), stores: Default::default(), as_of: Default::default() };
+        let old = Squaddie { id: "0f1e2d".into(), roots: [(Engine::GitLex, "https://repolex.ai/".to_string())].into(), username: None, name: Some("commonplace".into()), ..named.clone() };
         dir.squaddies.insert(named.id.clone(), named.clone());
         dir.squaddies.insert(old.id.clone(), old.clone());
 
         let a = address(&named, Engine::Pan);
-        assert_eq!(a, "https://repolex.ai/7r1pl3f0rc3/m4xx/pan/");
-        assert_eq!(store_of(&dir, &a).map(|(s, e)| (s.id.as_str(), e)), Some(("b5f080", Engine::Pan)));
+        assert_eq!(a, "https://repolex.ai/0rchard/juniper7/pan/");
+        assert_eq!(store_of(&dir, &a).map(|(s, e)| (s.id.as_str(), e)), Some(("a1b2c3", Engine::Pan)));
 
         let b = address(&old, Engine::GitLex);
         assert_eq!(b, "https://repolex.ai/store/commonplace/git-lex/");
-        assert_eq!(store_of(&dir, &b).map(|(s, e)| (s.id.as_str(), e)), Some(("f41c0d", Engine::GitLex)));
+        assert_eq!(store_of(&dir, &b).map(|(s, e)| (s.id.as_str(), e)), Some(("0f1e2d", Engine::GitLex)));
 
         assert!(store_of(&dir, "https://repolex.ai/git-lex/").is_none());
-        assert!(store_of(&dir, "https://repolex.ai/7r1pl3f0rc3/nobody/pan/").is_none());
-        assert!(store_of(&dir, "https://repolex.ai/7r1pl3f0rc3/m4xx/nothing/").is_none());
-        assert!(store_of(&dir, "http://elsewhere.example/7r1pl3f0rc3/m4xx/pan/").is_none());
+        assert!(store_of(&dir, "https://repolex.ai/0rchard/nobody/pan/").is_none());
+        assert!(store_of(&dir, "https://repolex.ai/0rchard/juniper7/nothing/").is_none());
+        assert!(store_of(&dir, "http://elsewhere.example/0rchard/juniper7/pan/").is_none());
     }
 }
