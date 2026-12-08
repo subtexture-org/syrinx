@@ -62,7 +62,7 @@ port = 7405
 bind = "127.0.0.1"
 timeout = 30                  # seconds to wait for one daemon
 graphs_from = ["all"]
-ontologies = "/path/to/ontology"
+ontologies = "/path/to/ontology"  # else the copies built into Syrinx
 identity_keys = "/path/to/jwks.json"
 
 [daemons]                     # a whole address, for a daemon somewhere else

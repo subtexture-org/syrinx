@@ -83,8 +83,9 @@ enum Commands {
         #[arg(long, env = "SYRINX_GRAPHS_FROM", value_delimiter = ',')]
         graphs_from: Option<Vec<String>>,
         /// A folder holding the stack's ontologies as <name>/<name>.ttl
-        /// (subtexture, git-lex, pan, ravel, horae, punctum). With it, a question
+        /// (subtexture, git-lex, pan, ravel, horae, punctum), so a question
         /// about the stores' graphs may use the shared subtexture: names.
+        /// Without one, the copies built into Syrinx are used.
         #[arg(long, env = "SYRINX_ONTOLOGIES")]
         ontologies: Option<std::path::PathBuf>,
         #[command(flatten)]
@@ -189,8 +190,10 @@ fn main() -> anyhow::Result<()> {
         Commands::Serve { port, bind, identity_keys, graphs_from, ontologies, daemons } => {
             let keys = config.identity_keys(identity_keys);
             let engines = daemons.engines(&config)?;
-            if let Some(dir) = ontologies.or_else(|| config.own.ontologies.clone()) {
-                engines.graphs.load_ontologies(&dir);
+            // A folder, when one is given, wins; else the built-in copies.
+            match ontologies.or_else(|| config.own.ontologies.clone()) {
+                Some(dir) => engines.graphs.load_ontologies(&dir),
+                None => engines.graphs.load_built_in(),
             }
             let bind = bind.or_else(|| config.own.bind.clone()).unwrap_or_else(|| "127.0.0.1".to_string());
             let graphs_from = graphs_from.or_else(|| config.own.graphs_from.clone()).unwrap_or_else(|| vec!["all".to_string()]);
