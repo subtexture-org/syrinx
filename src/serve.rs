@@ -162,6 +162,9 @@ async fn find(engines: &Engines, id: &str) -> Result<(Arc<Directory>, Squaddie),
     Ok((dir, squaddie))
 }
 
+/// Which settings files were looked for and found, for /syrinx/health.
+static SETTINGS: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
+
 /// When this process began serving, for /syrinx/health.
 static STARTED: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 
@@ -221,6 +224,7 @@ async fn health(State(engines): State<Shared>, Extension(identity): Extension<Ar
         "version": env!("CARGO_PKG_VERSION"),
         "startedAt": STARTED.get(),
         "authMode": "permissive",
+        "config": SETTINGS.get(),
         "identity": identity.status(),
         "directoryAgeSecs": age,
         "squaddies": dir.map(|d| d.squad().len()),
@@ -555,7 +559,8 @@ pub fn router(engines: Engines, identity: Identity) -> Router {
         .layer(Extension(Arc::new(identity)))
 }
 
-pub async fn serve(bind: &str, port: u16, engines: Engines, identity: Identity, graphs_from: Vec<String>) -> anyhow::Result<()> {
+pub async fn serve(bind: &str, port: u16, engines: Engines, identity: Identity, graphs_from: Vec<String>, settings: Value) -> anyhow::Result<()> {
+    let _ = SETTINGS.set(settings);
     let addr = format!("{bind}:{port}");
     if graphs_from.is_empty() {
         tracing::info!("graph of graphs: not gathering (no --graphs-from)");

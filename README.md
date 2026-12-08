@@ -42,7 +42,49 @@ cargo build --release
 | `--horaed` | `SYRINX_HORAED` | `http://127.0.0.1:1220` |
 | `--punctumd` | `SYRINX_PUNCTUMD` | `http://127.0.0.1:7406` |
 | `--timeout` | | `30` seconds per question to one daemon |
-| `--identity-keys` | `SYRINX_IDENTITY_KEYS` | `~/.lex/identity/jwks.json` |
+| `--identity-keys` | `SYRINX_IDENTITY_KEYS` | `~/.config/subtexture/identity/jwks.json`, or `~/.lex/identity/jwks.json` where that is still the one in use |
+
+### Settings files
+
+Syrinx needs no settings file. When one is there, each setting is taken from
+the first of these that gives it:
+
+1. the command line, or the environment variable in the table above
+2. `~/.config/subtexture/syrinx/config.toml`, Syrinx's own file
+3. for a port, the `[ports]` table of `~/.config/subtexture/config.toml`, the
+   file the whole stack shares
+4. the built-in default
+
+Syrinx's own file, every line optional:
+
+```toml
+port = 7405
+bind = "127.0.0.1"
+timeout = 30                  # seconds to wait for one daemon
+graphs_from = ["all"]
+ontologies = "/path/to/ontology"
+identity_keys = "/path/to/jwks.json"
+
+[daemons]                     # a whole address, for a daemon somewhere else
+pan = "http://127.0.0.1:7401"
+```
+
+The shared file's ports, by app name:
+
+```toml
+[ports]
+syrinx = 7405
+gitlex = 7880                 # git-lex is read as the same
+pan = 7401
+ravel = 7881
+horae = 1220
+punctum = 7406
+```
+
+A setting Syrinx does not know stops it at start with the file and the line,
+so a mistyped name is never passed over. `SUBTEXTURE_CONFIG_DIR` moves the
+whole `~/.config/subtexture` folder. `GET /syrinx/health` says under `config`
+which files were looked for and which were found.
 
 ## From the command line
 

@@ -4,6 +4,7 @@ use clap::{Args, Parser, Subcommand};
 use std::time::Duration;
 
 mod access;
+mod config;
 mod directory;
 mod engines;
 mod federate;
@@ -25,29 +26,39 @@ struct Cli {
 
 #[derive(Args, Clone)]
 struct Daemons {
-    /// Where gitlexd listens
-    #[arg(long, env = "SYRINX_GITLEXD", default_value = "http://127.0.0.1:7880")]
-    gitlexd: String,
-    /// Where pand listens
-    #[arg(long, env = "SYRINX_PAND", default_value = "http://127.0.0.1:7401")]
-    pand: String,
-    /// Where raveld listens
-    #[arg(long, env = "SYRINX_RAVELD", default_value = "http://127.0.0.1:7881")]
-    raveld: String,
-    /// Where horaed listens
-    #[arg(long, env = "SYRINX_HORAED", default_value = "http://127.0.0.1:1220")]
-    horaed: String,
-    /// Where punctumd listens
-    #[arg(long, env = "SYRINX_PUNCTUMD", default_value = "http://127.0.0.1:7406")]
-    punctumd: String,
-    /// Seconds to wait for one daemon to answer one question
-    #[arg(long, default_value = "30")]
-    timeout: u64,
+    /// Where gitlexd listens [default: http://127.0.0.1:7880]
+    #[arg(long, env = "SYRINX_GITLEXD")]
+    gitlexd: Option<String>,
+    /// Where pand listens [default: http://127.0.0.1:7401]
+    #[arg(long, env = "SYRINX_PAND")]
+    pand: Option<String>,
+    /// Where raveld listens [default: http://127.0.0.1:7881]
+    #[arg(long, env = "SYRINX_RAVELD")]
+    raveld: Option<String>,
+    /// Where horaed listens [default: http://127.0.0.1:1220]
+    #[arg(long, env = "SYRINX_HORAED")]
+    horaed: Option<String>,
+    /// Where punctumd listens [default: http://127.0.0.1:7406]
+    #[arg(long, env = "SYRINX_PUNCTUMD")]
+    punctumd: Option<String>,
+    /// Seconds to wait for one daemon to answer one question [default: 30]
+    #[arg(long)]
+    timeout: Option<u64>,
 }
 
 impl Daemons {
-    fn engines(&self) -> anyhow::Result<engines::Engines> {
-        engines::Engines::new(&self.gitlexd, &self.pand, &self.raveld, &self.horaed, &self.punctumd, Duration::from_secs(self.timeout))
+    /// Each address from the command line, else the settings files, else
+    /// the built-in default. See src/config.rs.
+    fn engines(&self, config: &config::Config) -> anyhow::Result<engines::Engines> {
+        use engines::Engine::*;
+        engines::Engines::new(
+            &config.daemon(GitLex, self.gitlexd.as_deref()),
+            &config.daemon(Pan, self.pand.as_deref()),
+            &config.daemon(Ravel, self.raveld.as_deref()),
+            &config.daemon(Horae, self.horaed.as_deref()),
+            &config.daemon(Punctum, self.punctumd.as_deref()),
+            Duration::from_secs(self.timeout.or(config.own.timeout).unwrap_or(30)),
+        )
     }
 }
 
@@ -55,21 +66,22 @@ impl Daemons {
 enum Commands {
     /// Serve (foreground; ctrl-c to stop)
     Serve {
-        /// Port to listen on
-        #[arg(long, env = "SYRINX_PORT", default_value = "7405")]
-        port: u16,
-        /// Address to listen on
-        #[arg(long, default_value = "127.0.0.1")]
-        bind: String,
+        /// Port to listen on [default: 7405]
+        #[arg(long, env = "SYRINX_PORT")]
+        port: Option<u16>,
+        /// Address to listen on [default: 127.0.0.1]
+        #[arg(long)]
+        bind: Option<String>,
         /// The list of squaddies' public keys that git-lex keeps (a JSON Web Key Set).
-        /// Default: ~/.lex/identity/jwks.json
+        /// Default: ~/.config/subtexture/identity/jwks.json, or
+        /// ~/.lex/identity/jwks.json where that is still the one in use
         #[arg(long, env = "SYRINX_IDENTITY_KEYS")]
         identity_keys: Option<std::path::PathBuf>,
         /// Whose stores to ask for the descriptions of their named graphs:
         /// ids or names separated by commas, or `all` (the default, which gathers every
         /// store's graph descriptions).
-        #[arg(long, env = "SYRINX_GRAPHS_FROM", value_delimiter = ',', default_value = "all")]
-        graphs_from: Vec<String>,
+        #[arg(long, env = "SYRINX_GRAPHS_FROM", value_delimiter = ',')]
+        graphs_from: Option<Vec<String>>,
         /// A folder holding the stack's ontologies as <name>/<name>.ttl
         /// (subtexture, git-lex, pan, ravel, horae, punctum). With it, a question
         /// about the stores' graphs may use the shared subtexture: names.
@@ -110,9 +122,9 @@ enum Commands {
         /// Print the rows as W3C SPARQL JSON results instead of tab-separated lines
         #[arg(long)]
         json: bool,
-        /// Where Syrinx listens
-        #[arg(long, env = "SYRINX_URL", default_value = "http://127.0.0.1:7405")]
-        syrinx: String,
+        /// Where Syrinx listens [default: http://127.0.0.1:7405]
+        #[arg(long, env = "SYRINX_URL")]
+        syrinx: Option<String>,
         /// Seconds to wait for the answer
         #[arg(long, default_value = "120")]
         timeout: u64,
@@ -145,9 +157,9 @@ enum Commands {
         /// Print the rows as W3C SPARQL JSON results instead of tab-separated lines
         #[arg(long)]
         json: bool,
-        /// Where Syrinx listens
-        #[arg(long, env = "SYRINX_URL", default_value = "http://127.0.0.1:7405")]
-        syrinx: String,
+        /// Where Syrinx listens [default: http://127.0.0.1:7405]
+        #[arg(long, env = "SYRINX_URL")]
+        syrinx: Option<String>,
         /// Seconds to wait for the answer
         #[arg(long, default_value = "120")]
         timeout: u64,
@@ -169,23 +181,27 @@ fn main() -> anyhow::Result<()> {
         .init();
 
     let rt = tokio::runtime::Runtime::new()?;
-    match Cli::parse().command {
+    let command = Cli::parse().command;
+    let config = config::Config::load()?;
+    // Where a running Syrinx is, for the commands that ask it.
+    let running = |given: Option<String>| given.unwrap_or_else(|| format!("http://127.0.0.1:{}", config.port(None)));
+    match command {
         Commands::Serve { port, bind, identity_keys, graphs_from, ontologies, daemons } => {
-            let keys = identity_keys.unwrap_or_else(|| {
-                std::path::PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".lex/identity/jwks.json")
-            });
-            let engines = daemons.engines()?;
-            if let Some(dir) = &ontologies {
-                engines.graphs.load_ontologies(dir);
+            let keys = config.identity_keys(identity_keys);
+            let engines = daemons.engines(&config)?;
+            if let Some(dir) = ontologies.or_else(|| config.own.ontologies.clone()) {
+                engines.graphs.load_ontologies(&dir);
             }
-            rt.block_on(serve::serve(&bind, port, engines, access::Identity::new(keys), graphs_from))
+            let bind = bind.or_else(|| config.own.bind.clone()).unwrap_or_else(|| "127.0.0.1".to_string());
+            let graphs_from = graphs_from.or_else(|| config.own.graphs_from.clone()).unwrap_or_else(|| vec!["all".to_string()]);
+            rt.block_on(serve::serve(&bind, config.port(port), engines, access::Identity::new(keys), graphs_from, config.status()))
         }
         Commands::Sparql { args, engine, json, syrinx, timeout } => {
-            let ok = rt.block_on(sparql(args, engine, json, &syrinx, timeout))?;
+            let ok = rt.block_on(sparql(args, engine, json, &running(syrinx), timeout))?;
             std::process::exit(if ok { 0 } else { 1 })
         }
         Commands::Query { name, params, json, syrinx, timeout } => {
-            let ok = rt.block_on(stored(name, params, json, &syrinx, timeout))?;
+            let ok = rt.block_on(stored(name, params, json, &running(syrinx), timeout))?;
             std::process::exit(if ok { 0 } else { 1 })
         }
         Commands::Guide => {
@@ -193,7 +209,7 @@ fn main() -> anyhow::Result<()> {
             Ok(())
         }
         Commands::Squad { daemons } => rt.block_on(async {
-            let dir = directory::Directory::load(&daemons.engines()?).await;
+            let dir = directory::Directory::load(&daemons.engines(&config)?).await;
             for state in dir.engines.values() {
                 if !state.up {
                     eprintln!("{} at {}: {}", state.daemon, state.address, state.error.as_deref().unwrap_or("down"));
