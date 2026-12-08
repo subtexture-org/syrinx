@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Syrinx",
-    "version": "0.23.0",
+    "version": "0.24.0",
     "license": {
       "name": "Apache-2.0",
       "identifier": "Apache-2.0"
@@ -171,6 +171,24 @@
                           "items": {
                             "type": "integer"
                           }
+                        }
+                      }
+                    },
+                    "config": {
+                      "type": "object",
+                      "description": "The settings files Syrinx looked for at start, and whether each was there.",
+                      "properties": {
+                        "file": {
+                          "type": "string"
+                        },
+                        "found": {
+                          "type": "boolean"
+                        },
+                        "shared_file": {
+                          "type": "string"
+                        },
+                        "shared_found": {
+                          "type": "boolean"
                         }
                       }
                     }
@@ -401,6 +419,24 @@
                           "items": {
                             "type": "integer"
                           }
+                        }
+                      }
+                    },
+                    "config": {
+                      "type": "object",
+                      "description": "The settings files Syrinx looked for at start, and whether each was there.",
+                      "properties": {
+                        "file": {
+                          "type": "string"
+                        },
+                        "found": {
+                          "type": "boolean"
+                        },
+                        "shared_file": {
+                          "type": "string"
+                        },
+                        "shared_found": {
+                          "type": "boolean"
                         }
                       }
                     }

@@ -1,6 +1,6 @@
 [package]
 name = "syrinx"
-version = "0.23.0"
+version = "0.24.0"
 edition = "2021"
 description = "Syrinx — one address for the subtexture stack. Read-only. Asks gitlexd, pand and raveld about one squaddie and returns the answers, each labelled with the store it came from. Keeps no data."
 license = "Apache-2.0"
@@ -17,7 +17,9 @@ anyhow = "1"
 axum = "0.8"
 # Checking who is asking: the stack's shared library for a squaddie's signed
 # token and a service's grant. See src/access.rs.
-tessera = { git = "https://github.com/repolex-ai/tessera", rev = "1142eb6" }
+tessera = { git = "https://github.com/repolex-ai/tessera", tag = "v0.1.2" }
+# The settings files are TOML, as everywhere in the stack. See src/config.rs.
+toml = "0.8"
 chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
 clap = { version = "4", features = ["derive", "env"] }
 oxiri = "0.2"
