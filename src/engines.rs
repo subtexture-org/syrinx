@@ -119,6 +119,8 @@ pub struct Engines {
     pub graphs: std::sync::Arc<crate::graphs::Graphs>,
     /// What the access check said about each read. See src/access.rs.
     pub watch: std::sync::Arc<crate::access::Watch>,
+    /// The daemons' lists of stores as last read. See src/directory.rs.
+    pub directory: std::sync::Arc<crate::directory::Kept>,
     /// How long a daemon is given to answer.
     timeout: Duration,
 }
@@ -131,7 +133,7 @@ impl Engines {
             .no_proxy()
             .build()?;
         let trim = |s: &str| s.trim_end_matches('/').to_string();
-        Ok(Self { http, gitlexd: trim(gitlexd), pand: trim(pand), raveld: trim(raveld), horaed: trim(horaed), punctumd: trim(punctumd), graphs: Default::default(), watch: Default::default(), timeout })
+        Ok(Self { http, gitlexd: trim(gitlexd), pand: trim(pand), raveld: trim(raveld), horaed: trim(horaed), punctumd: trim(punctumd), graphs: Default::default(), watch: Default::default(), directory: Default::default(), timeout })
     }
 
     pub fn base(&self, e: Engine) -> &str {

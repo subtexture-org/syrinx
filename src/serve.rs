@@ -56,8 +56,9 @@ pub(crate) struct Answer {
     /// Never shown: a daemon may spell it as a first-commit id.
     #[serde(skip)]
     store: Option<String>,
-    /// How current that store is, as its daemon reported it just before the
-    /// question was sent: gitlexd's synced commit, raveld's last mirror time.
+    /// How current that store is, as its daemon last reported it (at most a
+    /// few seconds before the question was sent): gitlexd's synced commit,
+    /// raveld's last mirror time.
     #[serde(skip_serializing_if = "Option::is_none")]
     as_of: Option<Value>,
     /// ok | no_store | engine_down | bad_query | error | denied
@@ -127,9 +128,14 @@ pub(crate) async fn ask(engines: &Engines, dir: &Directory, caller: &Caller, squ
     a
 }
 
-/// Load the directory and find the squaddie the path names, or refuse.
-async fn find(engines: &Engines, id: &str) -> Result<(Directory, Squaddie), Response> {
-    let dir = Directory::load(engines).await;
+/// Find the squaddie the path names, or refuse. A name the kept directory
+/// does not hold is looked for once more in a fresh one, so a store that
+/// appeared a moment ago is found.
+async fn find(engines: &Engines, id: &str) -> Result<(Arc<Directory>, Squaddie), Response> {
+    let (mut dir, kept) = Directory::current(engines).await;
+    if kept && matches!(dir.resolve(id), Err(ResolveError::Unknown | ResolveError::CannotTell(_))) {
+        dir = Directory::reload(engines).await;
+    }
     let squaddie = match dir.resolve(id) {
         Ok(a) => a.clone(),
         Err(ResolveError::Malformed) => {
@@ -155,7 +161,7 @@ async fn find(engines: &Engines, id: &str) -> Result<(Directory, Squaddie), Resp
 }
 
 async fn health(State(engines): State<Shared>, Extension(identity): Extension<Arc<Identity>>) -> Json<Value> {
-    let dir = Directory::load(&engines).await;
+    let (dir, _) = Directory::current(&engines).await;
     Json(json!({
         "ok": true,
         "version": env!("CARGO_PKG_VERSION"),
@@ -176,14 +182,13 @@ async fn whoami(State(engines): State<Shared>, Extension(caller): Extension<Call
             "note": "no Authorization header was sent, so the caller is unidentified. A squaddie sends \"Authorization: Bearer <token>\", where the token is what `git lex identity token` prints",
         }));
     };
-    let dir = Directory::load(&engines).await;
-    let squaddie = dir.resolve(id).ok().cloned();
+    let squaddie = find(&engines, id).await.ok().map(|(_, s)| s);
     // `scope` is what a service's grant says it may do, shown and not enforced.
     Json(json!({ "caller": caller.json(), "scope": caller.scope, "squaddie": squaddie }))
 }
 
 async fn squad(State(engines): State<Shared>) -> Json<Value> {
-    let dir = Directory::load(&engines).await;
+    let (dir, _) = Directory::current(&engines).await;
     Json(json!({ "squad": dir.squad(), "engines": dir.engines }))
 }
 
@@ -343,10 +348,10 @@ async fn sparql_federated(
 }
 
 /// Run one SERVICE query for one squaddie and shape the answer.
-async fn run_federated(engines: &Shared, caller: &Caller, dir: Directory, squaddie: &Squaddie, query: String) -> (StatusCode, Value) {
+async fn run_federated(engines: &Shared, caller: &Caller, dir: Arc<Directory>, squaddie: &Squaddie, query: String) -> (StatusCode, Value) {
     let rt = tokio::runtime::Handle::current();
     let (e2, a2, c2) = (Arc::clone(engines), squaddie.clone(), caller.clone());
-    let ran = tokio::task::spawn_blocking(move || federate::run(e2, Arc::new(dir), a2, c2, rt, &query)).await;
+    let ran = tokio::task::spawn_blocking(move || federate::run(e2, dir, a2, c2, rt, &query)).await;
     match ran {
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, json!({ "error": format!("the query stopped unexpectedly: {e}") })),
         Ok(federate::Outcome::BadQuery(why)) => (StatusCode::BAD_REQUEST, json!({ "error": format!("not a SPARQL query: {why}") })),

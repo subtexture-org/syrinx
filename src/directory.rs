@@ -1,9 +1,10 @@
 //! The directory: which squaddies exist, and which engines hold a store for each.
 //!
-//! Syrinx keeps no list of its own. On every request it asks the four
-//! daemons what they serve and lines the answers up by the first six
-//! characters of the squaddie's first-commit id, which is the one spelling all
-//! three share. Nothing is cached and nothing is written.
+//! Syrinx keeps no list of its own. It asks the daemons what they serve and
+//! lines the answers up by name. The answer is kept in memory for a few
+//! seconds (`Directory::FRESH`) so a burst of requests asks the daemons once,
+//! and it is read again at once when a name is not found in the kept copy.
+//! Nothing is written.
 //!
 //! There is never a default squaddie. An id that is missing, malformed, unknown
 //! or ambiguous is an error, every time.
@@ -12,6 +13,8 @@ use crate::engines::{Engine, EngineError, Engines};
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 pub const SHORT: usize = 6;
 
@@ -114,7 +117,37 @@ impl Squaddie {
     }
 }
 
+/// The directory as it was last read, and when.
+#[derive(Default)]
+pub struct Kept(Mutex<Option<(Instant, Arc<Directory>)>>);
+
+impl Kept {
+    /// The kept copy and its age, however old. None before the first read.
+    pub fn last(&self) -> Option<(Duration, Arc<Directory>)> {
+        self.0.lock().unwrap().as_ref().map(|(at, dir)| (at.elapsed(), Arc::clone(dir)))
+    }
+}
+
 impl Directory {
+    /// How long a read of the daemons' lists is used before they are asked again.
+    pub const FRESH: Duration = Duration::from_secs(5);
+
+    /// The directory, and whether it is the kept copy (true) or was read from
+    /// the daemons just now (false).
+    pub async fn current(engines: &Engines) -> (Arc<Directory>, bool) {
+        match engines.directory.last() {
+            Some((age, dir)) if age < Self::FRESH => (dir, true),
+            _ => (Self::reload(engines).await, false),
+        }
+    }
+
+    /// Ask the daemons now, and keep the answer.
+    pub async fn reload(engines: &Engines) -> Arc<Directory> {
+        let dir = Arc::new(Self::load(engines).await);
+        *engines.directory.0.lock().unwrap() = Some((Instant::now(), Arc::clone(&dir)));
+        dir
+    }
+
     pub async fn load(engines: &Engines) -> Directory {
         let (lex, pan, ravel, horae, punctum) = tokio::join!(
             engines.list(Engine::GitLex),
