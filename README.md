@@ -74,7 +74,7 @@ The shared file's ports, by app name:
 ```toml
 [ports]
 syrinx = 7405
-git-lex = 7880
+gitlex = 7880                 # git-lex is read as the same
 pan = 7401
 ravel = 7881
 horae = 1220

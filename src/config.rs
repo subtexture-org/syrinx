@@ -40,7 +40,8 @@ pub struct Own {
     pub daemons: BTreeMap<String, String>,
 }
 
-/// The part of the shared file Syrinx reads: the ports, by app name.
+/// The part of the shared file Syrinx reads: the ports, by app name. git-lex
+/// is written `gitlex` there, and `git-lex` is read as the same.
 #[derive(Debug, Default, Deserialize)]
 #[serde(default)]
 struct Shared {
@@ -96,7 +97,11 @@ impl Config {
         if let Some(address) = given.or_else(|| self.own.daemons.get(engine.name()).map(String::as_str)) {
             return address.to_string();
         }
-        let port = self.ports.get(engine.name()).copied().unwrap_or(match engine {
+        let shared = match engine {
+            Engine::GitLex => self.ports.get("gitlex").or_else(|| self.ports.get("git-lex")),
+            other => self.ports.get(other.name()),
+        };
+        let port = shared.copied().unwrap_or(match engine {
             Engine::GitLex => 7880,
             Engine::Pan => 7401,
             Engine::Ravel => 7881,
@@ -162,6 +167,10 @@ mod tests {
         assert_eq!(c.daemon(Engine::Ravel, None), "http://127.0.0.1:7800");
         let shared_only = files(None, Some("[ports]\nsyrinx = 7600\n")).unwrap();
         assert_eq!(shared_only.port(None), 7600);
+        for key in ["gitlex", "git-lex"] {
+            let c = files(None, Some(&format!("[ports]\n{key} = 7900\n"))).unwrap();
+            assert_eq!(c.daemon(Engine::GitLex, None), "http://127.0.0.1:7900", "{key}");
+        }
     }
 
     #[test]
