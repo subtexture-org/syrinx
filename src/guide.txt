@@ -106,6 +106,57 @@ EXAMPLES
   }
 
 
+QUERYING PAN (images and videos)
+
+Which address is Pan. Inside a query sent with `syrinx sparql`:
+
+  SERVICE <https://repolex.ai/ontology/pan/>            YOUR Pan store (the
+                                                        squaddie in the path)
+  SERVICE <https://repolex.ai/0rchard/r0wan/pan/>       r0wan's Pan store, in
+                                                        squad 0rchard: the
+                                                        store's address, then pan/
+
+The same holds for every app: swap pan for git-lex, ravel, horae or punctum.
+
+Naming one item. An image's id is the last part of its address: in
+<https://repolex.ai/0rchard/juniper7/pan/Image/k7m2p9q4> it is k7m2p9q4.
+Inside a SERVICE block the short form <pan/Image/k7m2p9q4> is filled out to
+the full address for you. Sent with --engine pan, the text goes to pand as
+written and is NOT filled out: write the full address there.
+
+Which properties exist. Ask the store which ones its images carry:
+
+  SELECT ?p (COUNT(*) AS ?n) WHERE {
+    SERVICE <https://repolex.ai/ontology/pan/> {
+      ?img a <https://repolex.ai/ontology/pan/Image> ; ?p ?o }
+  } GROUP BY ?p ORDER BY DESC(?n)
+
+All of them are declared in pan.ttl (https://repolex.ai/ontology/pan/).
+Among the most used: pan:shortCaption, pan:longCaption, pan:renderPrompt,
+pan:renderRequestDate, pan:width, pan:height, pan:mediaType, and
+pan:relatedToId, which links an image to its set (a pan:ImageSet).
+
+One image, from its id to its file:
+
+  1. Its facts:
+       pan info '<pan/Image/k7m2p9q4>'
+     or
+       SELECT ?p ?o WHERE {
+         SERVICE <https://repolex.ai/ontology/pan/> { <pan/Image/k7m2p9q4> ?p ?o } }
+
+  2. Its set:
+       PREFIX pan: <https://repolex.ai/ontology/pan/>
+       SELECT ?set WHERE {
+         SERVICE <https://repolex.ai/ontology/pan/> {
+           <pan/Image/k7m2p9q4> pan:relatedToId ?set . ?set a pan:ImageSet } }
+
+  3. Its file: pand serves the bytes by the bare id, from any store, and
+     Syrinx passes the same path on:
+       curl -o k7m2p9q4.png http://127.0.0.1:7405/pan/media/k7m2p9q4
+     (or http://127.0.0.1:7401/pan/media/k7m2p9q4 from pand itself). No
+     query and no path on disk is needed.
+
+
 STORED QUERIES
 
 A query worth keeping is saved once as a Query document in your soul (or a

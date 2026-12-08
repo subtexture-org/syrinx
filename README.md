@@ -203,6 +203,18 @@ a block names an address under the squaddie's root and goes to a store that does
 not use that root, nothing there can match it. Syrinx says so in that block's
 entry in `sources`, as `note`.
 
+### A Pan image's file
+
+pand serves an image's bytes by its bare id, from any store, and Syrinx
+passes the same path on:
+
+```sh
+curl -o k7m2p9q4.png http://127.0.0.1:7405/pan/media/k7m2p9q4
+```
+
+`syrinx guide`, under QUERYING PAN, goes from an image's id to its facts,
+its set and its file, and says which SERVICE address is whose Pan store.
+
 ## Routes
 
 Every path under an app's name is the path that app's daemon answers on its
