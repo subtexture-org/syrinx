@@ -256,7 +256,9 @@ impl Engines {
             };
             let as_of = match e {
                 Engine::GitLex => pick(&["synced_to", "syncing", "last_error"]),
-                Engine::Ravel => pick(&["last_sync", "last_error"]),
+                // raveld gives the standard "as_of"; an older raveld gives the
+                // two fields beside it.
+                Engine::Ravel => row.get("as_of").cloned().filter(|v| !v.is_null()).or_else(|| pick(&["last_sync", "last_error"])),
                 Engine::Horae | Engine::Punctum => row.get("as_of").cloned().filter(|v| !v.is_null()),
                 Engine::Pan => None,
             };
@@ -269,17 +271,20 @@ impl Engines {
                 // raveld gives the same three as gitlexd since 0.10.0.
                 Engine::GitLex if new_lex => (text("store").or_else(|| text("username")), text("base"), text("org").or_else(|| text("squad"))),
                 Engine::GitLex => (text("username"), text("root"), text("squad")),
-                Engine::Ravel => (text("store"), text("root"), text("org")),
+                // The standard "base"; an older raveld calls it "root".
+                Engine::Ravel => (text("store"), text("base").or_else(|| text("root")), text("org")),
                 Engine::Horae | Engine::Punctum => (text("store"), text("base"), text("org")),
                 Engine::Pan => (text("store"), None, text("org")),
             };
-            // The folder has two names too: "path" from gitlexd and raveld,
-            // "root" from pand and horaed.
+            // The folder has had several names: "folder" is the standard one,
+            // and "path" is what gitlexd's older list and an older raveld say.
             // pand's "root" is its own hidden folder (<folder>/.pan), not the
             // repository's, so it is not read as the folder.
             let folder = match e {
                 Engine::GitLex if new_lex => text("folder"),
-                Engine::GitLex | Engine::Ravel => text("path"),
+                Engine::GitLex => text("path"),
+                // The standard "folder"; an older raveld calls it "path".
+                Engine::Ravel => text("folder").or_else(|| text("path")),
                 Engine::Horae | Engine::Punctum => text("folder"),
                 Engine::Pan => None,
             };
