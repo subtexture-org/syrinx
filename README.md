@@ -176,9 +176,10 @@ to a daemon with the same path.
 
 | Method | Route | What it does |
 |---|---|---|
-| `GET` | `/health` | Syrinx's version, whether each daemon answers, the graph descriptions held, and what the access check has seen |
+| `GET` | `/syrinx/health` | Syrinx's version, each daemon's latest answer, the stores listed, the last two hours of requests, the graph descriptions held, and what the access check has seen. Answered from memory. `/health` is the same |
+| `GET` | `/syrinx/stores` | Every store the daemons list, by squad and name, and which apps hold it |
 | `GET` | `/openapi.json` | These routes described in OpenAPI 3.1 |
-| `GET` | `/whoami` | Who the caller is, as Syrinx sees it |
+| `GET` | `/syrinx/whoami` | Who the caller is, as Syrinx sees it. `/whoami` is the same |
 | `GET` | `/squad` | The members of the squad, and which apps hold a store for each. Nothing else is listed here |
 | `GET` | `/squad/{name}` | One squaddie |
 | `POST`, `GET` | `/{app}/{squad}/{name}/sparql` | One SPARQL query to one store, answered as the daemon answers: the standard results document, or n-triples for a `CONSTRUCT` |

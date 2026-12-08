@@ -121,6 +121,10 @@ pub struct Engines {
     pub watch: std::sync::Arc<crate::access::Watch>,
     /// The daemons' lists of stores as last read. See src/directory.rs.
     pub directory: std::sync::Arc<crate::directory::Kept>,
+    /// What Syrinx answered in the last two hours. See src/recent.rs.
+    pub recent: std::sync::Arc<crate::recent::Recent>,
+    /// The last time each daemon was asked anything, and how that went.
+    heard: std::sync::Arc<std::sync::Mutex<std::collections::BTreeMap<Engine, Value>>>,
     /// How long a daemon is given to answer.
     timeout: Duration,
 }
@@ -133,7 +137,7 @@ impl Engines {
             .no_proxy()
             .build()?;
         let trim = |s: &str| s.trim_end_matches('/').to_string();
-        Ok(Self { http, gitlexd: trim(gitlexd), pand: trim(pand), raveld: trim(raveld), horaed: trim(horaed), punctumd: trim(punctumd), graphs: Default::default(), watch: Default::default(), directory: Default::default(), timeout })
+        Ok(Self { http, gitlexd: trim(gitlexd), pand: trim(pand), raveld: trim(raveld), horaed: trim(horaed), punctumd: trim(punctumd), graphs: Default::default(), watch: Default::default(), directory: Default::default(), recent: Default::default(), heard: Default::default(), timeout })
     }
 
     pub fn base(&self, e: Engine) -> &str {
@@ -152,8 +156,31 @@ impl Engines {
         EngineError::Down(down_message(e, self.base(e), kind_of(err), self.timeout))
     }
 
+    /// Write down how the latest question to a daemon went. A daemon that
+    /// answered, even to refuse the question, counts as answering.
+    fn hear<T>(&self, e: Engine, answer: &Result<T, EngineError>) {
+        let (ok, detail) = match answer {
+            Err(EngineError::Down(m) | EngineError::Failed(m)) => (false, Some(m.as_str())),
+            _ => (true, None),
+        };
+        let at = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+        self.heard.lock().unwrap().insert(e, json!({ "at": at, "ok": ok, "detail": detail }));
+    }
+
+    /// For /syrinx/health: each daemon's latest answer, by daemon name.
+    pub fn last_answers(&self) -> Value {
+        let heard = self.heard.lock().unwrap();
+        Value::Object(heard.iter().map(|(e, v)| (e.daemon().to_string(), v.clone())).collect())
+    }
+
     /// Ask one daemon which stores it serves.
     pub async fn list(&self, e: Engine) -> Result<Vec<StoreEntry>, EngineError> {
+        let answer = self.list_raw(e).await;
+        self.hear(e, &answer);
+        answer
+    }
+
+    async fn list_raw(&self, e: Engine) -> Result<Vec<StoreEntry>, EngineError> {
         let path = match e {
             Engine::GitLex => "/souls",
             // The stack-wide shape, /{app}/{squad}/{store}/..., pand first.
@@ -265,6 +292,12 @@ impl Engines {
     /// daemon's own; only the headers a read needs go with it.
     /// A body goes too when there is one (a stored query's parameters).
     pub async fn forward(&self, e: Engine, method: reqwest::Method, path_and_query: &str, headers: &axum::http::HeaderMap, body: Option<String>) -> Result<reqwest::Response, EngineError> {
+        let answer = self.forward_raw(e, method, path_and_query, headers, body).await;
+        self.hear(e, &answer);
+        answer
+    }
+
+    async fn forward_raw(&self, e: Engine, method: reqwest::Method, path_and_query: &str, headers: &axum::http::HeaderMap, body: Option<String>) -> Result<reqwest::Response, EngineError> {
         let mut req = self.http.request(method, format!("{}{}", self.base(e), path_and_query));
         for name in ["authorization", "accept", "range", "if-none-match", "if-modified-since"] {
             if let Some(v) = headers.get(name) {
@@ -284,6 +317,12 @@ impl Engines {
     /// daemon listed. Returns W3C SPARQL results JSON for SELECT and ASK;
     /// a CONSTRUCT comes back as `{"ntriples": "..."}`.
     pub async fn sparql(&self, e: Engine, store_id: &str, query: &str, authorization: Option<&str>) -> Result<Value, EngineError> {
+        let answer = self.sparql_raw(e, store_id, query, authorization).await;
+        self.hear(e, &answer);
+        answer
+    }
+
+    async fn sparql_raw(&self, e: Engine, store_id: &str, query: &str, authorization: Option<&str>) -> Result<Value, EngineError> {
         let base = self.base(e);
         let req = match e {
             // "squad/name" from gitlexd's new list; a first-commit id from its old one.
