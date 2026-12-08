@@ -8,6 +8,7 @@ mod directory;
 mod engines;
 mod federate;
 mod graphs;
+mod recent;
 mod serve;
 
 #[derive(Parser)]
