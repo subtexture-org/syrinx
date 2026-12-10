@@ -32,6 +32,19 @@ cargo build --release
 ./target/release/syrinx squad          # print who the daemons hold, and exit
 ```
 
+As a daemon, the way the rest of the stack runs:
+
+```bash
+syrinx daemon start            # in the background; log at ~/.local/state/subtexture/logs/syrinx.log
+syrinx daemon status [--json]  # asks /syrinx/health; exit 0 healthy, 1 stopped or unhealthy
+syrinx daemon restart
+syrinx daemon stop
+syrinx daemon run              # in the foreground, process id recorded (for launchd)
+```
+
+The process id is kept in `~/.local/state/subtexture/run/syrinx.pid`.
+`syrinx serve` stays as it was, with no process id recorded.
+
 | Flag | Environment variable | Default |
 |---|---|---|
 | `--port` | `SYRINX_PORT` | `7405` |

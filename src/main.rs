@@ -5,6 +5,7 @@ use std::time::Duration;
 
 mod access;
 mod config;
+mod daemon;
 mod directory;
 mod engines;
 mod federate;
@@ -172,6 +173,11 @@ enum Commands {
         #[command(flatten)]
         daemons: Daemons,
     },
+    /// Run, start, stop, restart, or check Syrinx as a background daemon
+    Daemon {
+        #[command(subcommand)]
+        verb: daemon::Verb,
+    },
 }
 
 fn main() -> anyhow::Result<()> {
@@ -216,6 +222,14 @@ fn main() -> anyhow::Result<()> {
         Commands::Guide => {
             print!("{}", include_str!("guide.txt"));
             Ok(())
+        }
+        Commands::Daemon { verb } => {
+            let Some(paths) = config.paths() else {
+                anyhow::bail!("the stack's folders could not be found (no home folder?), so there is nowhere to keep Syrinx's process id and log");
+            };
+            drop(rt);
+            let ok = daemon::act(verb, &daemon::Files::new(paths), &running(None))?;
+            std::process::exit(if ok { 0 } else { 1 })
         }
         Commands::Squad { daemons } => rt.block_on(async {
             let dir = directory::Directory::load(&daemons.engines(&config)?).await;
