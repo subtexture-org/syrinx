@@ -280,6 +280,13 @@ always run unchanged on another; the shared `subtexture:` names do.
 its own block. Syrinx sends each block to that engine's store for the squaddie
 in the address, and joins the answers.
 
+When two blocks are joined and share a variable, Syrinx asks the first one
+first and sends the second with the values found, as a VALUES list, so the
+second store returns only the rows that can join (a bound join). Up to 1000
+rows of values are sent; past that, or when a value is a blank node, the
+block goes as written. Each block's `sources` entry shows the text sent and
+says when it was narrowed. Blocks inside OPTIONAL are sent as written.
+
 ```sparql
 PREFIX pan:   <https://repolex.ai/ontology/pan/>
 PREFIX ravel: <https://repolex.ai/ontology/ravel/>
