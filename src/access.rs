@@ -29,6 +29,10 @@
 //!   - `enforced`: a refused read is not made. The caller gets 401 when it
 //!     sent no token and 403 when it did.
 //!
+//! The mode is read again at most every two seconds, so switching it in the
+//! file takes effect without a restart. A file that cannot be read as a mode
+//! counts as `enforced`: a broken setting closes, it never opens.
+//!
 //! The rule `check` applies. Syrinx reads a store, and cannot know which of
 //! the store's graphs a query will touch, so its question is coarser than a
 //! daemon's: may this caller read ANY graph this store describes? Each graph
@@ -46,6 +50,7 @@ use std::collections::{BTreeMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 /// The scope word for asking Syrinx anything. Not enforced yet:
 /// kept so the word has one home when it is.
@@ -147,8 +152,13 @@ pub fn check(caller: &Caller, squaddie: &Squaddie, engine: Engine, held: &Gather
 /// The record of what `check` said. Nothing is refused on the strength of it.
 #[derive(Default)]
 pub struct Watch {
-    /// The stack's auth_mode, set once at start. Unset is permissive.
-    mode: OnceLock<tessera::AuthMode>,
+    /// A mode fixed for good (tests). Takes the place of the file.
+    fixed: OnceLock<tessera::AuthMode>,
+    /// Where the stack's settings are, once Syrinx is serving. Unset and
+    /// not fixed: permissive.
+    paths: OnceLock<tessera::SubtexturePaths>,
+    /// The mode last read from the file, and when.
+    read: Mutex<Option<(Instant, tessera::AuthMode)>>,
     checked: AtomicU64,
     would_refuse: AtomicU64,
     recent: Mutex<VecDeque<Value>>,
@@ -157,13 +167,40 @@ pub struct Watch {
 impl Watch {
     const KEPT: usize = 20;
 
-    /// Set the mode once, at start.
+    /// How long a reading of the mode is used before the file is read again.
+    const FRESH: Duration = Duration::from_secs(2);
+
+    /// Fix the mode for good, in place of the file.
+    #[cfg(test)]
     pub fn set_mode(&self, mode: tessera::AuthMode) {
-        let _ = self.mode.set(mode);
+        let _ = self.fixed.set(mode);
+    }
+
+    /// Follow the stack's settings: the mode is read from them from now on.
+    pub fn follow(&self, paths: tessera::SubtexturePaths) {
+        let _ = self.paths.set(paths);
     }
 
     pub fn mode(&self) -> tessera::AuthMode {
-        self.mode.get().copied().unwrap_or_default()
+        if let Some(m) = self.fixed.get() {
+            return *m;
+        }
+        let Some(paths) = self.paths.get() else { return tessera::AuthMode::default() };
+        let mut read = self.read.lock().unwrap();
+        if let Some((at, m)) = *read {
+            if at.elapsed() < Self::FRESH {
+                return m;
+            }
+        }
+        let m = paths.auth_mode().unwrap_or_else(|e| {
+            tracing::warn!("auth_mode could not be read ({e}); taken as enforced until it can");
+            tessera::AuthMode::Enforced
+        });
+        if read.map(|(_, was)| was) != Some(m) {
+            tracing::info!("auth_mode is {}", m.as_str());
+        }
+        *read = Some((Instant::now(), m));
+        m
     }
 
     fn note(&self, caller: &Caller, squaddie: &Squaddie, engine: Engine, verdict: &Result<(), String>) {
@@ -372,5 +409,23 @@ mod tests {
         assert!(allow(&watch, &proven("juniper7", "a1b2c3dd"), &s, Engine::Pan, &held).is_ok());
         assert_eq!(watch.status()["enforced"], true);
         assert_eq!(Watch::default().status()["mode"], "permissive");
+    }
+
+    #[test]
+    fn the_mode_follows_the_file_and_a_broken_file_closes() {
+        let dir = std::env::temp_dir().join(format!("syrinx-mode-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("config.toml");
+        std::fs::write(&file, "auth_mode = \"permissive\"\n").unwrap();
+        let watch = Watch::default();
+        watch.follow(tessera::SubtexturePaths::for_home(&dir).with_subtexture_config(&dir));
+        assert_eq!(watch.mode(), tessera::AuthMode::Permissive);
+        std::fs::write(&file, "auth_mode = \"enforcd\"\n").unwrap();
+        *watch.read.lock().unwrap() = None;
+        assert_eq!(watch.mode(), tessera::AuthMode::Enforced);
+        std::fs::write(&file, "auth_mode = \"enforced\"\n").unwrap();
+        *watch.read.lock().unwrap() = None;
+        assert_eq!(watch.mode(), tessera::AuthMode::Enforced);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
