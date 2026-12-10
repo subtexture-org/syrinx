@@ -17,10 +17,13 @@
 //! another squaddie, and any other IRI is refused: Syrinx never sends a query
 //! to an address the query supplies.
 //!
-//! What the evaluator does and does not do (read from spareval 0.2.8):
+//! What the evaluator does and does not do (read from spareval 0.2.9):
 //!   - It sends each SERVICE block as written. It does not push the values
-//!     already found into the block, so a block has to bound itself (a date
-//!     FILTER, a LIMIT in a subquery, a VALUES list).
+//!     already found into the block. Syrinx does that itself, before the
+//!     evaluator runs: when two stores' blocks are joined and share a
+//!     variable, the first is asked first and the values it found go into
+//!     the second as a VALUES list (a bound join), so the second store
+//!     sends back only the rows that can join. See `Handler::push`.
 //!   - It may evaluate the same block once per row from the other side of a
 //!     join. Identical blocks are asked once per request and reused here.
 
@@ -34,12 +37,18 @@ use sparesults::{QueryResultsFormat, QueryResultsParser, QueryResultsSerializer,
 use spareval::{DefaultServiceHandler, QueryEvaluator, QueryResults, QuerySolutionIter};
 use spargebra::algebra::GraphPattern;
 use spargebra::{Query, SparqlParser};
-use std::collections::HashMap;
+use oxrdf::Term;
+use spargebra::term::{GroundTerm, NamedNodePattern};
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 pub const ONTOLOGY: &str = "https://repolex.ai/ontology/";
+
+/// The most rows of values one SERVICE block is narrowed with. A longer
+/// list is not sent; the block goes as written and `sources` says why.
+const PUSH_MAX: usize = 1000;
 
 /// Which engine a SERVICE IRI names: the engine's ontology namespace and
 /// nothing else.
@@ -124,7 +133,7 @@ impl DefaultServiceHandler for Handler {
             }
             return hit.map(iter_of).map_err(ServiceError);
         }
-        let outcome = self.rt.block_on(self.fetch(&squaddie, engine, text));
+        let outcome = self.rt.block_on(self.fetch(&squaddie, engine, text, None));
         outcome.map(iter_of).map_err(ServiceError)
     }
 }
@@ -153,7 +162,7 @@ impl Handler {
         })
     }
 
-    async fn fetch(&self, squaddie: &Squaddie, engine: Engine, text: String) -> Result<Rows, String> {
+    async fn fetch(&self, squaddie: &Squaddie, engine: Engine, text: String, note: Option<String>) -> Result<Rows, String> {
         let started = Instant::now();
         let answer = ask(&self.engines, &self.dir, &self.caller, squaddie, engine, &text).await;
         let ms = started.elapsed().as_millis();
@@ -173,7 +182,10 @@ impl Handler {
             rows: outcome.as_ref().map(|r| r.1.len()).unwrap_or(0),
             ms,
             reused: 0,
-            note: self.other_root(squaddie, engine, &text),
+            note: match (note, self.other_root(squaddie, engine, &text)) {
+                (Some(a), Some(b)) => Some(format!("{a}; {b}")),
+                (a, b) => a.or(b),
+            },
             query: text.clone(),
         });
         self.cache.lock().unwrap().insert((squaddie.id.clone(), engine, text), outcome.clone());
@@ -193,17 +205,15 @@ impl Handler {
             | Query::Describe { pattern, base_iri, .. }
             | Query::Ask { pattern, base_iri, .. } => (pattern, base_iri.as_ref()),
         };
-        // The evaluator does not send a block as the caller wrote it: it
-        // rewrites the whole query first (sparopt) and sends each block as
-        // rewritten. Do the same rewrite here, so the text asked ahead is
-        // the text the evaluator will ask for. If the two ever differ the
-        // answer is still right; the block is only asked a second time, and
-        // `sources` shows it.
-        let rewritten = GraphPattern::from(&sparopt::Optimizer::optimize_graph_pattern(sparopt::algebra::GraphPattern::from(pattern)));
+        // The query was optimized once already (see `run`) and the evaluator
+        // runs it as it is, so the text found here is the text it sends.
         let mut blocks: Vec<(Engine, String)> = Vec::new();
-        services(&rewritten, base_iri, &mut blocks);
+        services(pattern, base_iri, &mut blocks);
         let mut per_engine: HashMap<Engine, Vec<String>> = HashMap::new();
         for (engine, text) in blocks {
+            if self.cache.lock().unwrap().contains_key(&(self.squaddie.id.clone(), engine, text.clone())) {
+                continue;
+            }
             let list = per_engine.entry(engine).or_default();
             if !list.contains(&text) {
                 list.push(text);
@@ -211,15 +221,133 @@ impl Handler {
         }
         self.rt.block_on(futures_util::future::join_all(per_engine.into_iter().map(|(engine, texts)| async move {
             for text in texts {
-                let _ = self.fetch(&self.squaddie, engine, text).await;
+                let _ = self.fetch(&self.squaddie, engine, text, None).await;
             }
         })));
     }
+
+    /// One block for the squaddie in the request path, asked once.
+    fn ask_once(&self, engine: Engine, text: String, note: Option<String>) -> Result<Rows, String> {
+        if let Some(hit) = self.cache.lock().unwrap().get(&(self.squaddie.id.clone(), engine, text.clone())).cloned() {
+            return hit;
+        }
+        self.rt.block_on(self.fetch(&self.squaddie, engine, text, note))
+    }
+
+    /// Bound joins. In each join, the blocks that name an engine are asked
+    /// in the order they stand. A block that shares a variable with one
+    /// asked before it is sent with that block's values for the shared
+    /// variables as a VALUES list, so its store returns only rows that can
+    /// join. Narrowing one side of an inner join by the other cannot change
+    /// the join's answer.
+    ///
+    /// Only a join's own operands are narrowed. The right side of a LATERAL
+    /// and the inside of a SERVICE are left alone: they are sent per row or
+    /// as one store's own text.
+    fn push(&self, p: &mut GraphPattern, base: Option<&oxiri::Iri<String>>) {
+        match p {
+            GraphPattern::Join { .. } => {
+                let mut operands = Vec::new();
+                join_operands(p, &mut operands);
+                let mut asked: Vec<(Engine, Rows)> = Vec::new();
+                for op in operands {
+                    match op {
+                        GraphPattern::Service { name: NamedNodePattern::NamedNode(n), inner, .. } if engine_for(n.as_str()).is_some() => {
+                            let engine = engine_for(n.as_str()).expect("checked above");
+                            let mut note = None;
+                            for (from, rows) in &asked {
+                                match narrowed(inner, rows) {
+                                    None => continue,
+                                    Some(Ok((narrower, n))) => {
+                                        note = Some(format!("narrowed with {n} rows of values from the {} block", from.name()));
+                                        **inner = narrower;
+                                    }
+                                    Some(Err(why)) => note = Some(format!("sent as written, not narrowed by the {} block: {why}", from.name())),
+                                }
+                                break;
+                            }
+                            if let Ok(rows) = self.ask_once(engine, block_text(inner, base), note) {
+                                asked.push((engine, rows));
+                            }
+                        }
+                        other => self.push(other, base),
+                    }
+                }
+            }
+            GraphPattern::Union { left, right } | GraphPattern::Minus { left, right } | GraphPattern::LeftJoin { left, right, .. } => {
+                self.push(left, base);
+                self.push(right, base);
+            }
+            GraphPattern::Lateral { left, .. } => self.push(left, base),
+            GraphPattern::Filter { inner, .. }
+            | GraphPattern::Graph { inner, .. }
+            | GraphPattern::Extend { inner, .. }
+            | GraphPattern::OrderBy { inner, .. }
+            | GraphPattern::Project { inner, .. }
+            | GraphPattern::Distinct { inner }
+            | GraphPattern::Reduced { inner }
+            | GraphPattern::Slice { inner, .. }
+            | GraphPattern::Group { inner, .. } => self.push(inner, base),
+            _ => {}
+        }
+    }
+}
+
+/// The operands of a join, however it is nested.
+fn join_operands<'a>(p: &'a mut GraphPattern, out: &mut Vec<&'a mut GraphPattern>) {
+    match p {
+        GraphPattern::Join { left, right } => {
+            join_operands(left, out);
+            join_operands(right, out);
+        }
+        other => out.push(other),
+    }
+}
+
+/// `inner` joined with a VALUES list of what `rows` found for the variables
+/// `inner` can see, and the number of rows in that list. None when they
+/// share no variable that was ever bound. Err(why) when the values cannot
+/// be sent: too many, or a blank node, which a VALUES list cannot carry. A
+/// row that left a shared variable unbound goes in as UNDEF, which joins
+/// with anything, as it would have.
+fn narrowed(inner: &GraphPattern, rows: &Rows) -> Option<Result<(GraphPattern, usize), String>> {
+    let mut visible = HashSet::new();
+    inner.on_in_scope_variable(|v| {
+        visible.insert(v.clone());
+    });
+    let (vars, solutions) = (&rows.0, &rows.1);
+    let shared: Vec<usize> = (0..vars.len())
+        .filter(|&i| visible.contains(&vars[i]) && solutions.iter().any(|s| s.values().get(i).is_some_and(Option::is_some)))
+        .collect();
+    if shared.is_empty() {
+        return None;
+    }
+    let mut seen = HashSet::new();
+    let mut bindings = Vec::new();
+    for s in solutions {
+        let mut row = Vec::with_capacity(shared.len());
+        for &i in &shared {
+            row.push(match s.values().get(i).cloned().flatten() {
+                None => None,
+                Some(Term::NamedNode(n)) => Some(GroundTerm::NamedNode(n)),
+                Some(Term::Literal(l)) => Some(GroundTerm::Literal(l)),
+                Some(other) => return Some(Err(format!("?{} holds {other}, which a VALUES list cannot carry", vars[i].as_str()))),
+            });
+        }
+        if seen.insert(format!("{row:?}")) {
+            bindings.push(row);
+        }
+        if bindings.len() > PUSH_MAX {
+            return Some(Err(format!("it found more than {PUSH_MAX} different values")));
+        }
+    }
+    let n = bindings.len();
+    let variables = shared.iter().map(|&i| vars[i].clone()).collect();
+    Some(Ok((GraphPattern::Join { left: Box::new(GraphPattern::Values { variables, bindings }), right: Box::new(inner.clone()) }, n)))
 }
 
 /// Every SERVICE block in a pattern that names one of the engines.
 fn services(p: &GraphPattern, base: Option<&oxiri::Iri<String>>, out: &mut Vec<(Engine, String)>) {
-    use spargebra::term::NamedNodePattern;
     match p {
         GraphPattern::Service { name: NamedNodePattern::NamedNode(n), inner, .. } => {
             if let Some(engine) = engine_for(n.as_str()) {
@@ -345,11 +473,26 @@ pub fn run(engines: Arc<Engines>, dir: Arc<Directory>, squaddie: Squaddie, calle
     match &mut parsed {
         Query::Select { pattern, .. } | Query::Construct { pattern, .. } | Query::Describe { pattern, .. } | Query::Ask { pattern, .. } => lateral(pattern),
     }
+    // Optimize once, here, and have the evaluator run the result as it is.
+    // The evaluator would otherwise rewrite the query again after the
+    // blocks were narrowed, and could send a block in other words than the
+    // ones asked ahead.
+    match &mut parsed {
+        Query::Select { pattern, .. } | Query::Construct { pattern, .. } | Query::Describe { pattern, .. } | Query::Ask { pattern, .. } => {
+            *pattern = GraphPattern::from(&sparopt::Optimizer::optimize_graph_pattern(sparopt::algebra::GraphPattern::from(&*pattern)));
+        }
+    }
     let graphs = engines.graphs.snapshot();
     let calls = Arc::new(Mutex::new(Vec::new()));
     let handler = Handler { engines, dir, squaddie, caller, rt, cache: Mutex::new(HashMap::new()), calls: Arc::clone(&calls) };
+    match &mut parsed {
+        Query::Select { pattern, base_iri, .. } | Query::Construct { pattern, base_iri, .. } | Query::Describe { pattern, base_iri, .. } | Query::Ask { pattern, base_iri, .. } => {
+            let base = base_iri.clone();
+            handler.push(pattern, base.as_ref());
+        }
+    }
     handler.ask_ahead(&parsed);
-    let evaluator = QueryEvaluator::new().with_default_service_handler(handler);
+    let evaluator = QueryEvaluator::new().without_optimizations().with_default_service_handler(handler);
     let evaluated = evaluator.prepare(&parsed).execute(&graphs.dataset).map_err(|e| e.to_string()).and_then(render);
     let sources = calls
         .lock()
@@ -410,6 +553,58 @@ mod tests {
             lateral(pattern);
         }
         parsed.to_string()
+    }
+
+    fn rows(vars: &[&str], values: Vec<Vec<Option<Term>>>) -> Rows {
+        let vars: Arc<[Variable]> = vars.iter().map(|v| Variable::new_unchecked(*v)).collect();
+        let sols = values.into_iter().map(|r| QuerySolution::from((Arc::clone(&vars), r))).collect();
+        Arc::new((vars, sols))
+    }
+
+    fn inner_of(query: &str) -> GraphPattern {
+        match SparqlParser::new().parse_query(query).unwrap() {
+            Query::Select { pattern: GraphPattern::Project { inner, .. }, .. } => *inner,
+            q => panic!("unexpected {q}"),
+        }
+    }
+
+    fn iri(s: &str) -> Option<Term> {
+        Some(Term::NamedNode(NamedNode::new_unchecked(s)))
+    }
+
+    #[test]
+    fn a_later_block_is_narrowed_by_the_shared_variable_only() {
+        let inner = inner_of("SELECT ?m ?k WHERE { ?m a ?k }");
+        let found = rows(&["m", "other"], vec![vec![iri("https://x.test/a"), iri("https://x.test/z")], vec![iri("https://x.test/b"), None], vec![iri("https://x.test/a"), None]]);
+        let (p, n) = narrowed(&inner, &found).unwrap().unwrap();
+        assert_eq!(n, 2, "duplicates are sent once");
+        let text = block_text(&p, None);
+        assert!(text.contains("VALUES ( ?m ) { ( <https://x.test/a> ) ( <https://x.test/b> )  }"), "{text}");
+        assert!(!text.contains("?other"), "{text}");
+    }
+
+    #[test]
+    fn nothing_shared_means_nothing_pushed() {
+        let inner = inner_of("SELECT ?m WHERE { ?m a ?k }");
+        assert!(narrowed(&inner, &rows(&["x"], vec![vec![iri("https://x.test/a")]])).is_none());
+        // A shared variable that no row bound narrows nothing either.
+        assert!(narrowed(&inner, &rows(&["m"], vec![vec![None]])).is_none());
+    }
+
+    #[test]
+    fn an_unbound_value_goes_as_undef_and_a_blank_node_stops_the_push() {
+        let inner = inner_of("SELECT ?m ?k WHERE { ?m a ?k }");
+        let (p, _) = narrowed(&inner, &rows(&["m", "k"], vec![vec![iri("https://x.test/a"), None], vec![None, iri("https://x.test/K")]])).unwrap().unwrap();
+        assert!(block_text(&p, None).contains("UNDEF"));
+        let blank = rows(&["m"], vec![vec![Some(Term::BlankNode(oxrdf::BlankNode::default()))]]);
+        assert!(narrowed(&inner, &blank).unwrap().unwrap_err().contains("cannot carry"));
+    }
+
+    #[test]
+    fn too_many_values_are_not_sent() {
+        let inner = inner_of("SELECT ?m WHERE { ?m a ?k }");
+        let many = (0..=PUSH_MAX).map(|i| vec![iri(&format!("https://x.test/{i}"))]).collect();
+        assert!(narrowed(&inner, &rows(&["m"], many)).unwrap().unwrap_err().contains("more than"));
     }
 
     #[test]
