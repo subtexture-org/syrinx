@@ -117,6 +117,16 @@ impl Config {
         given.or_else(|| self.own.identity_keys.clone()).or_else(|| self.paths.as_ref().map(SubtexturePaths::jwks_file)).unwrap_or_else(|| PathBuf::from("jwks.json"))
     }
 
+    /// The stack's auth_mode: SUBTEXTURE_AUTH_MODE, else `auth_mode` in the
+    /// shared file, else permissive. A value that is neither word stops
+    /// Syrinx, so a typo never opens what was meant to be closed.
+    pub fn auth_mode(&self) -> anyhow::Result<tessera::AuthMode> {
+        match &self.paths {
+            Some(p) => p.auth_mode().map_err(|e| anyhow::anyhow!("auth_mode: {e}")),
+            None => Ok(tessera::AuthMode::default()),
+        }
+    }
+
     /// For /syrinx/health: which files were looked for, and which were there.
     pub fn status(&self) -> serde_json::Value {
         serde_json::json!({

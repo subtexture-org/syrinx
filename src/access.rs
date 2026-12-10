@@ -18,11 +18,16 @@
 //!     the caller for itself. Syrinx never makes a token and never asks a
 //!     daemon as anyone but the caller.
 //!
-//! MAY THEY is worked out for every read and NOT acted on. Every read Syrinx
-//! makes of a squaddie's store passes through `allow` first. `allow` works out
-//! what the answer would be (`check`), writes it down (`Watch`, shown in
-//! /health), and lets the read through either way. Refusing is not switched on
-//! yet.
+//! MAY THEY is worked out for every read. Every read Syrinx makes of a
+//! squaddie's store passes through `allow` first. `allow` works out the answer
+//! (`check`) and writes it down (`Watch`, shown in /health). What happens next
+//! follows the stack's `auth_mode` (`~/.config/subtexture/config.toml`, or
+//! `SUBTEXTURE_AUTH_MODE`):
+//!
+//!   - `permissive` (the default): the read goes ahead either way, and a
+//!     refusal is only counted, as what `enforced` would refuse.
+//!   - `enforced`: a refused read is not made. The caller gets 401 when it
+//!     sent no token and 403 when it did.
 //!
 //! The rule `check` applies. Syrinx reads a store, and cannot know which of
 //! the store's graphs a query will touch, so its question is coarser than a
@@ -40,7 +45,7 @@ use serde_json::{json, Value};
 use std::collections::{BTreeMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 
 /// The scope word for asking Syrinx anything. Not enforced yet:
 /// kept so the word has one home when it is.
@@ -142,6 +147,8 @@ pub fn check(caller: &Caller, squaddie: &Squaddie, engine: Engine, held: &Gather
 /// The record of what `check` said. Nothing is refused on the strength of it.
 #[derive(Default)]
 pub struct Watch {
+    /// The stack's auth_mode, set once at start. Unset is permissive.
+    mode: OnceLock<tessera::AuthMode>,
     checked: AtomicU64,
     would_refuse: AtomicU64,
     recent: Mutex<VecDeque<Value>>,
@@ -149,6 +156,15 @@ pub struct Watch {
 
 impl Watch {
     const KEPT: usize = 20;
+
+    /// Set the mode once, at start.
+    pub fn set_mode(&self, mode: tessera::AuthMode) {
+        let _ = self.mode.set(mode);
+    }
+
+    pub fn mode(&self) -> tessera::AuthMode {
+        self.mode.get().copied().unwrap_or_default()
+    }
 
     fn note(&self, caller: &Caller, squaddie: &Squaddie, engine: Engine, verdict: &Result<(), String>) {
         self.checked.fetch_add(1, Ordering::Relaxed);
@@ -166,8 +182,13 @@ impl Watch {
     /// For /health.
     pub fn status(&self) -> Value {
         json!({
-            "enforced": false,
-            "note": "every read is checked and none is refused. would_refuse counts the reads that would be refused if the check were switched on",
+            "mode": self.mode().as_str(),
+            "enforced": self.mode().is_enforced(),
+            "note": if self.mode().is_enforced() {
+                "every read is checked, and a read the check refuses is not made. would_refuse counts those refusals"
+            } else {
+                "every read is checked and none is refused. would_refuse counts the reads that would be refused in enforced mode"
+            },
             "checked": self.checked.load(Ordering::Relaxed),
             "would_refuse": self.would_refuse.load(Ordering::Relaxed),
             "recent_would_refuse": *self.recent.lock().unwrap(),
@@ -175,11 +196,17 @@ impl Watch {
     }
 }
 
-/// Every read passes through here. Works out the answer, writes it down, and
-/// lets the read through: refusing is not switched on yet.
+/// Every read passes through here. Works out the answer and writes it down.
+/// In enforced mode a refusal stops the read; in permissive mode the read
+/// goes ahead.
 pub fn allow(watch: &Watch, caller: &Caller, squaddie: &Squaddie, engine: Engine, held: &Gathered) -> Result<(), String> {
-    watch.note(caller, squaddie, engine, &check(caller, squaddie, engine, held));
-    Ok(())
+    let verdict = check(caller, squaddie, engine, held);
+    watch.note(caller, squaddie, engine, &verdict);
+    if watch.mode().is_enforced() {
+        verdict
+    } else {
+        Ok(())
+    }
 }
 
 /// The host's list of squaddies' public keys, read from the file git-lex writes.
@@ -333,5 +360,17 @@ mod tests {
         let st = watch.status();
         assert_eq!((st["checked"].as_u64(), st["would_refuse"].as_u64()), (Some(2), Some(1)));
         assert_eq!(st["recent_would_refuse"][0]["squaddie"], "juniper7");
+    }
+
+    #[test]
+    fn in_enforced_mode_a_refused_read_is_not_made() {
+        let (s, held) = store("private", None);
+        let watch = Watch::default();
+        watch.set_mode(tessera::AuthMode::Enforced);
+        assert!(allow(&watch, &proven("wr3n", "9e8d7c"), &s, Engine::Pan, &held).is_err());
+        assert!(allow(&watch, &Caller::default(), &s, Engine::Pan, &held).is_err());
+        assert!(allow(&watch, &proven("juniper7", "a1b2c3dd"), &s, Engine::Pan, &held).is_ok());
+        assert_eq!(watch.status()["enforced"], true);
+        assert_eq!(Watch::default().status()["mode"], "permissive");
     }
 }
