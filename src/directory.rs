@@ -50,6 +50,9 @@ pub struct Squaddie {
     /// Engine name -> how current that store is, as its daemon reported it
     /// when this request was answered. Absent for engines that report none.
     pub as_of: BTreeMap<Engine, Value>,
+    /// Engine name -> the store's named graphs and who may read each, for
+    /// the engines whose daemon lists them with its stores.
+    pub graphs: BTreeMap<Engine, Vec<tessera::GraphDescriptor>>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -196,6 +199,7 @@ impl Directory {
                                     roots: BTreeMap::new(),
                                     stores: BTreeMap::new(),
                                     as_of: BTreeMap::new(),
+                                    graphs: BTreeMap::new(),
                                 });
                             }
                             if known || !hex {
@@ -210,6 +214,9 @@ impl Directory {
                                 squaddie.stores.insert(engine, std::mem::take(&mut entry.id));
                                 if let Some(v) = entry.as_of.take() {
                                     squaddie.as_of.insert(engine, v);
+                                }
+                                if let Some(g) = entry.graphs.take() {
+                                    squaddie.graphs.insert(engine, g);
                                 }
                                 if squaddie.squad.is_none() {
                                     squaddie.squad = entry.squad.take();
@@ -275,6 +282,7 @@ impl Directory {
             roots: BTreeMap::new(),
             stores: BTreeMap::new(),
             as_of: BTreeMap::new(),
+            graphs: BTreeMap::new(),
         });
         match (&squaddie.genesis, &full) {
             (Some(have), Some(new)) if have != new => {
@@ -403,6 +411,7 @@ mod tests {
                 roots: BTreeMap::new(),
                 stores: BTreeMap::new(),
                 as_of: BTreeMap::new(),
+                graphs: BTreeMap::new(),
             });
         }
         assert_eq!(d.resolve_in("0rchard", "wr3n").unwrap().id, "name:0rchard/wr3n");

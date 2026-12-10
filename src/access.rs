@@ -276,6 +276,7 @@ mod tests {
             roots: [(Engine::GitLex, "https://repolex.ai/0rchard/juniper7/".to_string())].into(),
             stores: Default::default(),
             as_of: Default::default(),
+            graphs: Default::default(),
         };
         let n = |x: &str| NamedNode::new(x).unwrap();
         let (g, at) = (n("https://repolex.ai/0rchard/juniper7/pan/NamedGraph/pan"), GraphName::NamedNode(n("https://repolex.ai/0rchard/juniper7/pan/")));

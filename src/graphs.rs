@@ -165,7 +165,15 @@ pub async fn gather(engines: &Engines, who: &[String]) {
         }
         for (engine, store) in &squaddie.stores {
             let address = address(squaddie, *engine);
-            let mut entry = json!({ "name": squaddie.label(), "engine": engine, "address": address, "graphs": 0, "statements": 0, "error": null });
+            // The daemon listed this store's graphs with its stores: they are
+            // taken from there, and the store is not queried at all.
+            if let Some(list) = squaddie.graphs.get(engine) {
+                let Ok(graph) = NamedNode::new(&address) else { continue };
+                let n = described(&mut dataset, &graph, list);
+                stores.push(json!({ "name": squaddie.label(), "engine": engine, "address": address, "from": "stores list", "graphs": list.len(), "statements": n, "error": null }));
+                continue;
+            }
+            let mut entry = json!({ "name": squaddie.label(), "engine": engine, "address": address, "from": "sparql", "graphs": 0, "statements": 0, "error": null });
             let rows = match engines.sparql(*engine, store, QUERY, None).await {
                 Ok(v) => crate::federate::parse(&v),
                 Err(e) => Err(format!("{e:?}")),
@@ -199,9 +207,50 @@ pub async fn gather(engines: &Engines, who: &[String]) {
     *engines.graphs.held.write().unwrap() = Arc::new(Gathered { dataset, stores, at: Some(at) });
 }
 
+/// Write a daemon's graph descriptions into the held dataset in the shared
+/// names, the same statements a store gives when its graphs are queried.
+/// Returns how many statements were written.
+fn described(dataset: &mut Dataset, store: &NamedNode, list: &[tessera::GraphDescriptor]) -> usize {
+    const S: &str = "https://repolex.ai/ontology/subtexture/";
+    let name = |w: &str| NamedNode::new_unchecked(format!("{S}{w}"));
+    let at = GraphName::NamedNode(store.clone());
+    let before = dataset.len();
+    for d in list {
+        let Ok(g) = NamedNode::new(&d.graph) else { continue };
+        let mut put = |p: NamedNode, o: Term| {
+            dataset.insert(&Quad::new(g.clone(), p, o, at.clone()));
+        };
+        put(NamedNode::new_unchecked("http://www.w3.org/1999/02/22-rdf-syntax-ns#type"), name("NamedGraph").into());
+        if let Some(owner) = d.owner.as_deref().and_then(|o| NamedNode::new(o).ok()) {
+            put(name("owner"), owner.into());
+        }
+        put(name("visibility"), oxrdf::Literal::new_simple_literal(d.visibility.as_str()).into());
+        for r in d.readable_by.iter().filter_map(|r| NamedNode::new(r).ok()) {
+            put(name("readableBy"), r.into());
+        }
+    }
+    dataset.len() - before
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn graphs_listed_with_the_stores_are_held_as_if_queried() {
+        let list: Vec<tessera::GraphDescriptor> = serde_json::from_value(json!([
+            { "graph": "https://repolex.ai/0rchard/juniper7/pan/NamedGraph/pan", "kind": "media",
+              "owner": "https://repolex.ai/0rchard/juniper7/soul/Soul/juniper7", "visibility": "shared",
+              "readableBy": ["https://repolex.ai/0rchard"] }
+        ])).unwrap();
+        let store = NamedNode::new("https://repolex.ai/0rchard/juniper7/pan/").unwrap();
+        let mut dataset = Dataset::new();
+        assert_eq!(described(&mut dataset, &store, &list), 4);
+        let held = Gathered { dataset, stores: vec![], at: None };
+        let s = Squaddie { id: "x".into(), genesis: None, name: None, username: Some("juniper7".into()), squad: Some("0rchard".into()), folder: None, roots: [(Engine::Pan, "https://repolex.ai/0rchard/juniper7/".to_string())].into(), stores: Default::default(), as_of: Default::default(), graphs: Default::default() };
+        // Nobody identified: refused, because the graph is not public.
+        assert!(crate::access::check(&crate::access::Caller::default(), &s, Engine::Pan, &held).is_err());
+    }
 
     #[test]
     fn the_built_in_ontologies_all_read() {
@@ -217,7 +266,7 @@ mod tests {
     #[test]
     fn a_store_address_has_no_host_or_port_and_reads_back() {
         let mut dir = Directory { squaddies: Default::default(), engines: Default::default(), collisions: Default::default() };
-        let named = Squaddie { id: "a1b2c3".into(), genesis: None, name: None, username: Some("juniper7".into()), squad: None, folder: None, roots: [(Engine::GitLex, "https://repolex.ai/0rchard/juniper7/".to_string())].into(), stores: Default::default(), as_of: Default::default() };
+        let named = Squaddie { id: "a1b2c3".into(), genesis: None, name: None, username: Some("juniper7".into()), squad: None, folder: None, roots: [(Engine::GitLex, "https://repolex.ai/0rchard/juniper7/".to_string())].into(), stores: Default::default(), as_of: Default::default(), graphs: Default::default() };
         let old = Squaddie { id: "0f1e2d".into(), roots: [(Engine::GitLex, "https://repolex.ai/".to_string())].into(), username: None, name: Some("commonplace".into()), ..named.clone() };
         dir.squaddies.insert(named.id.clone(), named.clone());
         dir.squaddies.insert(old.id.clone(), old.clone());
