@@ -93,6 +93,10 @@ pub struct StoreEntry {
     /// The folder on this machine the store belongs to (the soul's
     /// repository), when the daemon gives one.
     pub folder: Option<String>,
+    /// The store's named graphs with their owner, visibility and readers,
+    /// when the daemon lists them (`graphs` on its stores list). No data,
+    /// only who may read what.
+    pub graphs: Option<Vec<tessera::GraphDescriptor>>,
 }
 
 #[derive(Debug)]
@@ -288,7 +292,16 @@ impl Engines {
                 Engine::Horae | Engine::Punctum => text("folder"),
                 Engine::Pan => None,
             };
-            out.push(StoreEntry { id: id.to_ascii_lowercase(), name, as_of, username, root, squad, folder });
+            // A list that does not read as graph descriptions is left out,
+            // and the store's graphs are asked for the old way.
+            let graphs = row.get("graphs").and_then(|g| match serde_json::from_value::<Vec<tessera::GraphDescriptor>>(g.clone()) {
+                Ok(list) => Some(list),
+                Err(err) => {
+                    tracing::warn!(daemon = e.daemon(), "a store's graphs list could not be read: {err}");
+                    None
+                }
+            });
+            out.push(StoreEntry { id: id.to_ascii_lowercase(), name, as_of, username, root, squad, folder, graphs });
         }
         Ok(out)
     }
