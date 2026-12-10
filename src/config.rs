@@ -127,6 +127,11 @@ impl Config {
         }
     }
 
+    /// Where the stack's settings are, when they could be found.
+    pub fn paths(&self) -> Option<&SubtexturePaths> {
+        self.paths.as_ref()
+    }
+
     /// For /syrinx/health: which files were looked for, and which were there.
     pub fn status(&self) -> serde_json::Value {
         serde_json::json!({
