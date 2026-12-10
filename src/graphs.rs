@@ -169,6 +169,20 @@ pub async fn gather(engines: &Engines, who: &[String]) {
             // taken from there, and the store is not queried at all.
             if let Some(list) = squaddie.graphs.get(engine) {
                 let Ok(graph) = NamedNode::new(&address) else { continue };
+                // An empty list means one private graph owned by the store's
+                // soul (tessera's rule): the store itself is described that
+                // way, so it can still be found by its address.
+                let whole;
+                let list = if list.is_empty() {
+                    let owner = match (squaddie.squad.as_deref(), squaddie.username.as_deref()) {
+                        (Some(org), Some(store)) => Some(tessera::StoreIdentity::new(org, store).owner_soul_iri()),
+                        _ => None,
+                    };
+                    whole = vec![tessera::GraphDescriptor { graph: address.clone(), kind: Some("store".into()), owner, ..Default::default() }];
+                    &whole
+                } else {
+                    list
+                };
                 let n = described(&mut dataset, &graph, list);
                 stores.push(json!({ "name": squaddie.label(), "engine": engine, "address": address, "from": "stores list", "graphs": list.len(), "statements": n, "error": null }));
                 continue;
@@ -250,6 +264,13 @@ mod tests {
         let s = Squaddie { id: "x".into(), genesis: None, name: None, username: Some("juniper7".into()), squad: Some("0rchard".into()), folder: None, roots: [(Engine::Pan, "https://repolex.ai/0rchard/juniper7/".to_string())].into(), stores: Default::default(), as_of: Default::default(), graphs: Default::default() };
         // Nobody identified: refused, because the graph is not public.
         assert!(crate::access::check(&crate::access::Caller::default(), &s, Engine::Pan, &held).is_err());
+    }
+
+    #[test]
+    fn an_empty_graphs_list_is_the_whole_store_private_to_its_soul() {
+        let d = tessera::GraphDescriptor::default();
+        assert_eq!(d.visibility, tessera::Visibility::Private);
+        assert_eq!(tessera::StoreIdentity::new("0rchard", "juniper7").owner_soul_iri(), "https://repolex.ai/0rchard/juniper7/soul/Soul/juniper7");
     }
 
     #[test]
