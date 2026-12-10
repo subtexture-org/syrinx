@@ -183,7 +183,7 @@ pub async fn gather(engines: &Engines, who: &[String]) {
                 } else {
                     list
                 };
-                let n = described(&mut dataset, &graph, list);
+                let n = described(&mut dataset, &graph, *engine, list);
                 stores.push(json!({ "name": squaddie.label(), "engine": engine, "address": address, "from": "stores list", "graphs": list.len(), "statements": n, "error": null }));
                 continue;
             }
@@ -221,12 +221,15 @@ pub async fn gather(engines: &Engines, who: &[String]) {
     *engines.graphs.held.write().unwrap() = Arc::new(Gathered { dataset, stores, at: Some(at) });
 }
 
-/// Write a daemon's graph descriptions into the held dataset in the shared
-/// names, the same statements a store gives when its graphs are queried.
+/// Write a daemon's graph descriptions into the held dataset under that
+/// app's own names (pan:owner, ravel:visibility), the same statements the
+/// store gives when its graphs are queried. A question in the shared names
+/// is rewritten to the apps' own names before it reaches what is held, so
+/// descriptions written in the shared names would never be found.
 /// Returns how many statements were written.
-fn described(dataset: &mut Dataset, store: &NamedNode, list: &[tessera::GraphDescriptor]) -> usize {
-    const S: &str = "https://repolex.ai/ontology/subtexture/";
-    let name = |w: &str| NamedNode::new_unchecked(format!("{S}{w}"));
+fn described(dataset: &mut Dataset, store: &NamedNode, engine: Engine, list: &[tessera::GraphDescriptor]) -> usize {
+    let own = format!("https://repolex.ai/ontology/{}/", engine.name());
+    let name = |w: &str| NamedNode::new_unchecked(format!("{own}{w}"));
     let at = GraphName::NamedNode(store.clone());
     let before = dataset.len();
     for d in list {
@@ -259,7 +262,10 @@ mod tests {
         ])).unwrap();
         let store = NamedNode::new("https://repolex.ai/0rchard/juniper7/pan/").unwrap();
         let mut dataset = Dataset::new();
-        assert_eq!(described(&mut dataset, &store, &list), 4);
+        assert_eq!(described(&mut dataset, &store, Engine::Pan, &list), 4);
+        // Written in Pan's own names, where a rewritten question looks.
+        let owner = NamedNode::new("https://repolex.ai/ontology/pan/owner").unwrap();
+        assert_eq!(dataset.iter().filter(|q| q.predicate == owner.as_ref()).count(), 1);
         let held = Gathered { dataset, stores: vec![], at: None };
         let s = Squaddie { id: "x".into(), genesis: None, name: None, username: Some("juniper7".into()), squad: Some("0rchard".into()), folder: None, roots: [(Engine::Pan, "https://repolex.ai/0rchard/juniper7/".to_string())].into(), stores: Default::default(), as_of: Default::default(), graphs: Default::default() };
         // Nobody identified: refused, because the graph is not public.
