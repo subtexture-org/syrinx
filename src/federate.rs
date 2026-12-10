@@ -29,7 +29,7 @@
 
 use crate::access::Caller;
 use crate::directory::{Squaddie, Directory};
-use crate::engines::{Engine, Engines};
+use crate::engines::{Engine, Engines, Reply};
 use crate::serve::ask;
 use oxrdf::{NamedNode, Variable};
 use serde_json::{json, Value};
@@ -167,7 +167,7 @@ impl Handler {
         let answer = ask(&self.engines, &self.dir, &self.caller, squaddie, engine, &text).await;
         let ms = started.elapsed().as_millis();
         let outcome: Result<Rows, String> = match (&answer.result, answer.status) {
-            (Some(v), "ok") => parse(v).map_err(|e| format!("{} answered in a shape that is not SPARQL results: {e}", engine.daemon())),
+            (Some(r), "ok") => parse(r).map_err(|e| format!("{} answered in a shape that is not SPARQL results: {e}", engine.daemon())),
             _ => Err(format!(
                 "SERVICE <{ONTOLOGY}{}/>: {}: {}",
                 engine.name(),
@@ -422,9 +422,12 @@ fn iter_of(rows: Rows) -> QuerySolutionIter<'static> {
     QuerySolutionIter::new(Arc::clone(&vars), (0..n).map(move |i| Ok(QuerySolution::from((Arc::clone(&vars), rows.1[i].values().to_vec())))))
 }
 
-pub(crate) fn parse(v: &Value) -> Result<Rows, String> {
-    let bytes = serde_json::to_vec(v).map_err(|e| e.to_string())?;
-    match QueryResultsParser::from_format(QueryResultsFormat::Json).for_slice(&bytes).map_err(|e| e.to_string())? {
+/// The rows of one store's answer, read straight from the text it sent.
+pub(crate) fn parse(reply: &Reply) -> Result<Rows, String> {
+    let Reply::Results(raw) = reply else {
+        return Err("a graph (CONSTRUCT or DESCRIBE) where rows were expected".into());
+    };
+    match QueryResultsParser::from_format(QueryResultsFormat::Json).for_slice(raw.get().as_bytes()).map_err(|e| e.to_string())? {
         SliceQueryResultsParserOutput::Solutions(p) => {
             let vars: Arc<[Variable]> = p.variables().into();
             let rows = p.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())?;
@@ -438,7 +441,7 @@ pub enum Outcome {
     /// The query text is not a SPARQL query.
     BadQuery(String),
     /// The query ran; `result` is null when evaluation failed and `error` says why.
-    Ran { result: Option<Value>, error: Option<String>, sources: Vec<Value> },
+    Ran { result: Option<Reply>, error: Option<String>, sources: Vec<Value> },
 }
 
 /// Evaluate one federated query for one squaddie. Blocking: call it from
@@ -516,7 +519,8 @@ pub fn run(engines: Arc<Engines>, dir: Arc<Directory>, squaddie: Squaddie, calle
     }
 }
 
-fn render(results: QueryResults<'_>) -> Result<Value, String> {
+/// The answer, written once as the text that goes out.
+fn render(results: QueryResults<'_>) -> Result<Reply, String> {
     let json_format = QueryResultsSerializer::from_format(QueryResultsFormat::Json);
     let bytes = match results {
         QueryResults::Solutions(solutions) => {
@@ -536,10 +540,11 @@ fn render(results: QueryResults<'_>) -> Result<Value, String> {
                 text.push_str(&t.map_err(|e| e.to_string())?.to_string());
                 text.push_str(" .\n");
             }
-            return Ok(json!({ "ntriples": text }));
+            return Ok(Reply::Triples(text));
         }
     };
-    serde_json::from_slice(&bytes).map_err(|e| e.to_string())
+    let text = String::from_utf8(bytes).map_err(|e| e.to_string())?;
+    serde_json::value::RawValue::from_string(text).map(Reply::Results).map_err(|e| e.to_string())
 }
 
 #[cfg(test)]
