@@ -28,7 +28,7 @@
 
 use crate::access::{self, Caller, Identity};
 use crate::directory::{Squaddie, Directory, ResolveError};
-use crate::engines::{Engine, EngineError, Engines};
+use crate::engines::{Engine, EngineError, Engines, Reply};
 use crate::federate;
 use axum::extract::{Extension, Path, Query, Request, State};
 use axum::middleware::{self, Next};
@@ -67,9 +67,9 @@ pub(crate) struct Answer {
     pub(crate) status: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) error: Option<String>,
-    /// W3C SPARQL results JSON, as the engine returned it.
+    /// The store's answer, as it returned it.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) result: Option<Value>,
+    pub(crate) result: Option<Reply>,
 }
 
 impl Answer {
@@ -328,13 +328,14 @@ async fn pass_through(
         return err(StatusCode::NOT_FOUND, format!("{name} is not in a squad called {squad}. GET /squad lists each squaddie with its squad"));
     }
     let answer = ask(&engines, &dir, &caller, &squaddie, engine, &query).await;
-    match (&answer.result, answer.status) {
-        (Some(v), "ok") => match v.get("ntriples").and_then(Value::as_str) {
-            Some(triples) => ([("content-type", "application/n-triples")], triples.to_string()).into_response(),
-            None => ([("content-type", "application/sparql-results+json")], v.to_string()).into_response(),
-        },
-        _ => err(answer.http_status(), answer.error.clone().unwrap_or_else(|| answer.status.to_string())),
+    if answer.status == "ok" {
+        match answer.result {
+            Some(Reply::Triples(t)) => return ([("content-type", "application/n-triples")], t).into_response(),
+            Some(Reply::Results(r)) => return ([("content-type", "application/sparql-results+json")], String::from(Box::<str>::from(r))).into_response(),
+            None => {}
+        }
     }
+    err(answer.http_status(), answer.error.clone().unwrap_or_else(|| answer.status.to_string()))
 }
 
 /// Everything else under an app's name that reads: GET /pan/..., /ravel/...,
@@ -420,20 +421,46 @@ async fn sparql_federated(
     // A standard SPARQL client asks for the standard results document and
     // gets exactly that, with nothing wrapped round it (SPARQL 1.1 Protocol).
     let standard = headers.get("accept").and_then(|v| v.to_str().ok()).is_some_and(|a| a.contains("application/sparql-results+json"));
-    if standard && status == StatusCode::OK && body["result"].get("head").is_some() {
-        return ([("content-type", "application/sparql-results+json")], body["result"].to_string()).into_response();
+    match body {
+        Joined::Ran(Ran { result: Some(Reply::Results(r)), .. }) if standard && status == StatusCode::OK => {
+            ([("content-type", "application/sparql-results+json")], String::from(Box::<str>::from(r))).into_response()
+        }
+        // Written once, straight to bytes: the result inside is copied as
+        // it stands, never rebuilt as a tree of values.
+        body => match serde_json::to_vec(&body) {
+            Ok(bytes) => (status, [("content-type", "application/json")], bytes).into_response(),
+            Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, format!("the answer could not be written: {e}")),
+        },
     }
-    (status, Json(body)).into_response()
+}
+
+/// What POST /syrinx/{squad}/{name}/sparql answers.
+#[derive(Serialize)]
+#[serde(untagged)]
+enum Joined {
+    Failed { error: String },
+    Ran(Ran),
+}
+
+#[derive(Serialize)]
+struct Ran {
+    caller: Value,
+    squaddie: Squaddie,
+    status: &'static str,
+    error: Option<String>,
+    note: Option<&'static str>,
+    sources: Vec<Value>,
+    result: Option<Reply>,
 }
 
 /// Run one SERVICE query for one squaddie and shape the answer.
-async fn run_federated(engines: &Shared, caller: &Caller, dir: Arc<Directory>, squaddie: &Squaddie, query: String) -> (StatusCode, Value) {
+async fn run_federated(engines: &Shared, caller: &Caller, dir: Arc<Directory>, squaddie: &Squaddie, query: String) -> (StatusCode, Joined) {
     let rt = tokio::runtime::Handle::current();
     let (e2, a2, c2) = (Arc::clone(engines), squaddie.clone(), caller.clone());
     let ran = tokio::task::spawn_blocking(move || federate::run(e2, dir, a2, c2, rt, &query)).await;
     match ran {
-        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, json!({ "error": format!("the query stopped unexpectedly: {e}") })),
-        Ok(federate::Outcome::BadQuery(why)) => (StatusCode::BAD_REQUEST, json!({ "error": format!("not a SPARQL query: {why}") })),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, Joined::Failed { error: format!("the query stopped unexpectedly: {e}") }),
+        Ok(federate::Outcome::BadQuery(why)) => (StatusCode::BAD_REQUEST, Joined::Failed { error: format!("not a SPARQL query: {why}") }),
         Ok(federate::Outcome::Ran { result, error, sources }) => {
             // A count over nothing still returns one row (0), so this is
             // said whenever no store was asked, not only on an empty answer.
@@ -443,14 +470,14 @@ async fn run_federated(engines: &Shared, caller: &Caller, dir: Arc<Directory>, s
             let status = if error.is_some() { StatusCode::BAD_GATEWAY } else { StatusCode::OK };
             (
                 status,
-                json!({
-                    "caller": caller.json(),
-                    "squaddie": squaddie,
-                    "status": if error.is_some() { "error" } else { "ok" },
-                    "error": error,
-                    "note": note,
-                    "sources": sources,
-                    "result": result,
+                Joined::Ran(Ran {
+                    caller: caller.json(),
+                    squaddie: squaddie.clone(),
+                    status: if error.is_some() { "error" } else { "ok" },
+                    error,
+                    note,
+                    sources,
+                    result,
                 }),
             )
         }

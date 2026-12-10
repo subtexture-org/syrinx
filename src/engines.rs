@@ -11,6 +11,33 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::time::Duration;
+use serde_json::value::RawValue;
+
+/// One store's answer, kept as the text it came in. A large answer is
+/// never built into a tree of JSON values here: the results reader reads
+/// the text itself, and a reply passed through goes out as it came.
+#[derive(Debug, Clone)]
+pub enum Reply {
+    /// W3C SPARQL results JSON, for SELECT and ASK.
+    Results(Box<RawValue>),
+    /// N-Triples, for CONSTRUCT and DESCRIBE.
+    Triples(String),
+}
+
+impl serde::Serialize for Reply {
+    /// Results as they came; a graph as `{"ntriples": "..."}`.
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeMap;
+        match self {
+            Reply::Results(r) => r.serialize(s),
+            Reply::Triples(t) => {
+                let mut m = s.serialize_map(Some(1))?;
+                m.serialize_entry("ntriples", t)?;
+                m.end()
+            }
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum Engine {
@@ -336,13 +363,13 @@ impl Engines {
     /// Run one SPARQL question on one store. `store_id` is the id that
     /// daemon listed. Returns W3C SPARQL results JSON for SELECT and ASK;
     /// a CONSTRUCT comes back as `{"ntriples": "..."}`.
-    pub async fn sparql(&self, e: Engine, store_id: &str, query: &str, authorization: Option<&str>) -> Result<Value, EngineError> {
+    pub async fn sparql(&self, e: Engine, store_id: &str, query: &str, authorization: Option<&str>) -> Result<Reply, EngineError> {
         let answer = self.sparql_raw(e, store_id, query, authorization).await;
         self.hear(e, &answer);
         answer
     }
 
-    async fn sparql_raw(&self, e: Engine, store_id: &str, query: &str, authorization: Option<&str>) -> Result<Value, EngineError> {
+    async fn sparql_raw(&self, e: Engine, store_id: &str, query: &str, authorization: Option<&str>) -> Result<Reply, EngineError> {
         let base = self.base(e);
         let req = match e {
             // "squad/name" from gitlexd's new list; a first-commit id from its old one.
@@ -397,9 +424,10 @@ impl Engines {
             .map_err(|err| EngineError::Failed(format!("{} dropped the answer: {err}", e.daemon())))?;
         if status.is_success() {
             if ctype.starts_with("application/n-triples") {
-                return Ok(json!({ "ntriples": text }));
+                return Ok(Reply::Triples(text));
             }
-            return serde_json::from_str(&text)
+            return RawValue::from_string(text)
+                .map(Reply::Results)
                 .map_err(|err| EngineError::Failed(format!("{} answered 200 with a body that is not JSON: {err}", e.daemon())));
         }
         let msg = serde_json::from_str::<Value>(&text)

@@ -1,6 +1,6 @@
 [package]
 name = "syrinx"
-version = "0.30.0"
+version = "0.31.0"
 edition = "2021"
 description = "Syrinx — one address for the subtexture stack. Read-only. Asks gitlexd, pand and raveld about one squaddie and returns the answers, each labelled with the store it came from. Keeps no data."
 license = "Apache-2.0"
@@ -27,7 +27,7 @@ oxrdf = { version = "0.3", features = ["rdf-12"] }
 futures-util = "0.3"
 reqwest = { version = "0.12", default-features = false, features = ["json", "stream"] }
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+serde_json = { version = "1", features = ["raw_value"] }
 # The SPARQL parser, evaluator and results reader that oxigraph is built from.
 # Used to evaluate SERVICE queries over an empty dataset. This is a SPARQL
 # library, not an engine: the rule above still holds.
