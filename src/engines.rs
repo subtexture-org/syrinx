@@ -215,9 +215,11 @@ impl Engines {
         if !status.is_success() {
             return Err(EngineError::Failed(format!("{} {path} returned {status}: {}", e.daemon(), error_text(&body))));
         }
-        // gitlexd wraps its list in {"souls": [...]}; the others return a bare list.
+        // The old gitlexd list is wrapped in {"souls": [...]} and the new one in
+        // {"stores": [...]}; the new one is moving to a bare list like the
+        // others, so both shapes are read and the switch needs no timing.
         let rows = match e {
-            Engine::GitLex if new_lex => body.get("stores").and_then(Value::as_array),
+            Engine::GitLex if new_lex => body.as_array().or_else(|| body.get("stores").and_then(Value::as_array)),
             Engine::GitLex => body.get("souls").and_then(Value::as_array),
             Engine::Pan | Engine::Ravel | Engine::Horae | Engine::Punctum => body.as_array(),
         }
