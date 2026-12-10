@@ -79,6 +79,8 @@ impl Answer {
             "no_store" => StatusCode::NOT_FOUND,
             "engine_down" => StatusCode::SERVICE_UNAVAILABLE,
             "bad_query" => StatusCode::BAD_REQUEST,
+            // No token sent: 401, so the caller knows to send one.
+            "denied" if self.caller.is_null() => StatusCode::UNAUTHORIZED,
             "denied" => StatusCode::FORBIDDEN,
             _ => StatusCode::BAD_GATEWAY,
         }
@@ -230,7 +232,7 @@ async fn health(State(engines): State<Shared>, Extension(identity): Extension<Ar
         "service": "syrinx",
         "version": env!("CARGO_PKG_VERSION"),
         "startedAt": STARTED.get(),
-        "authMode": "permissive",
+        "authMode": engines.watch.mode().as_str(),
         "config": SETTINGS.get(),
         "identity": identity.status(),
         "directoryAgeSecs": age,

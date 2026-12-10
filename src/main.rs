@@ -190,6 +190,7 @@ fn main() -> anyhow::Result<()> {
         Commands::Serve { port, bind, identity_keys, graphs_from, ontologies, daemons } => {
             let keys = config.identity_keys(identity_keys);
             let engines = daemons.engines(&config)?;
+            engines.watch.set_mode(config.auth_mode()?);
             // A folder, when one is given, wins; else the built-in copies.
             match ontologies.or_else(|| config.own.ontologies.clone()) {
                 Some(dir) => engines.graphs.load_ontologies(&dir),
