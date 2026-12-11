@@ -1,11 +1,11 @@
-@prefix git-lex: <https://repolex.ai/ontology/git-lex/> .
-@prefix git2:    <https://repolex.ai/ontology/git-lex/git2/> .
+@prefix git-lex: <https://subtexture.org/ontology/git-lex/> .
+@prefix git2:    <https://subtexture.org/ontology/git-lex/git2/> .
 @prefix rdf:     <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
 @prefix owl:     <http://www.w3.org/2002/07/owl#> .
 @prefix rdfs:    <http://www.w3.org/2000/01/rdf-schema#> .
 @prefix xsd:        <http://www.w3.org/2001/XMLSchema#> .
 @prefix sd:         <http://www.w3.org/ns/sparql-service-description#> .
-@prefix subtexture: <https://repolex.ai/ontology/subtexture/> .
+@prefix subtexture: <https://subtexture.org/ontology/subtexture/> .
 
 git-lex: a owl:Ontology ;
     rdfs:label "git-lex Core Ontology" ;
@@ -192,7 +192,7 @@ git-lex:NamedGraph a owl:Class ;
     rdfs:subClassOf subtexture:NamedGraph ;
     rdfs:subClassOf sd:NamedGraph ;
     rdfs:label "NamedGraph" ;
-    rdfs:comment "A named graph git-lex maintains in a repo's Oxigraph store (`https://repolex.ai/{squad}/{user}/git-lex/NamedGraph/{id}`). Described in the store's unnamed graph using the graph's own IRI as the subject (no sd:name indirection)." .
+    rdfs:comment "A named graph git-lex maintains in a repo's Oxigraph store (`https://subtexture.org/{squad}/{user}/git-lex/NamedGraph/{id}`). Described in the store's unnamed graph using the graph's own IRI as the subject (no sd:name indirection)." .
 
 git-lex:OntologyGraph a owl:Class ;
     rdfs:subClassOf git-lex:NamedGraph , subtexture:OntologyGraph ;

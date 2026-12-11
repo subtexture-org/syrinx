@@ -398,7 +398,7 @@ async fn stored_query(State(engines): State<Shared>, req: Request) -> Response {
 /// One SPARQL question with SERVICE blocks, joined by Syrinx. See
 /// federate.rs. It sits on the stack-wide path with Syrinx as the app:
 /// /syrinx/{squad}/{name}/sparql. The squaddie named is the one whose stores
-/// a short SERVICE name (SERVICE <https://repolex.ai/ontology/pan/>) means.
+/// a short SERVICE name (SERVICE <https://subtexture.org/ontology/pan/>) means.
 async fn sparql_federated(
     State(engines): State<Shared>,
     Extension(caller): Extension<Caller>,
@@ -465,7 +465,7 @@ async fn run_federated(engines: &Shared, caller: &Caller, dir: Arc<Directory>, s
             // A count over nothing still returns one row (0), so this is
             // said whenever no store was asked, not only on an empty answer.
             let note = (sources.is_empty() && error.is_none()).then_some(
-                "this query asked no store. Outside a SERVICE block Syrinx answers only from what it holds itself: each store's description of its named graphs (GRAPH ?store { ... }), never the stores' contents. To read a store, put that part of the query inside a SERVICE block: SERVICE <https://repolex.ai/ontology/git-lex/>, <https://repolex.ai/ontology/pan/>, <https://repolex.ai/ontology/ravel/>, <https://repolex.ai/ontology/horae/> or <https://repolex.ai/ontology/punctum/> for the squaddie in the path. Or send the query as it is to POST /{app}/{squad}/{name}/sparql",
+                "this query asked no store. Outside a SERVICE block Syrinx answers only from what it holds itself: each store's description of its named graphs (GRAPH ?store { ... }), never the stores' contents. To read a store, put that part of the query inside a SERVICE block: SERVICE <https://subtexture.org/ontology/git-lex/>, <https://subtexture.org/ontology/pan/>, <https://subtexture.org/ontology/ravel/>, <https://subtexture.org/ontology/horae/> or <https://subtexture.org/ontology/punctum/> for the squaddie in the path. Or send the query as it is to POST /{app}/{squad}/{name}/sparql",
             );
             let status = if error.is_some() { StatusCode::BAD_GATEWAY } else { StatusCode::OK };
             (

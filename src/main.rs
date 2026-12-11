@@ -141,7 +141,7 @@ enum Commands {
     /// syrinx sparql -                     the query from standard input
     ///
     /// The query names each store it asks in a SERVICE block
-    /// (SERVICE <https://repolex.ai/ontology/pan/> { ... }). With --engine the
+    /// (SERVICE <https://subtexture.org/ontology/pan/> { ... }). With --engine the
     /// text goes to that one store as written and needs no SERVICE block.
     /// `syrinx guide` shows how to write one.
     ///

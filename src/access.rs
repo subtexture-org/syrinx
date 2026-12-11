@@ -117,7 +117,7 @@ pub fn check(caller: &Caller, squaddie: &Squaddie, engine: Engine, held: &Gather
             continue;
         }
         let entry = graphs.entry(q.subject.to_string()).or_default();
-        let Some(word) = q.predicate.as_str().strip_prefix("https://repolex.ai/ontology/").and_then(|r| r.rsplit_once('/')).map(|(_, w)| w) else { continue };
+        let Some(word) = q.predicate.as_str().strip_prefix("https://subtexture.org/ontology/").and_then(|r| r.rsplit_once('/')).map(|(_, w)| w) else { continue };
         let value = match q.object {
             TermRef::NamedNode(n) => n.as_str().to_string(),
             TermRef::Literal(l) => l.value().to_string(),
@@ -319,7 +319,7 @@ mod tests {
 
     fn proven(user: &str, genesis: &str) -> Caller {
         let p = tessera::Caller {
-            subject: format!("https://repolex.ai/0rchard/{user}/soul/Soul/{user}"),
+            subject: format!("https://subtexture.org/0rchard/{user}/soul/Soul/{user}"),
             genesis: genesis.into(),
             username: Some(user.into()),
             squad: Some("0rchard".into()),
@@ -337,18 +337,18 @@ mod tests {
             genesis: Some("a1b2c3dd".into()),
             name: None,
             username: Some("juniper7".into()), squad: None, folder: None,
-            roots: [(Engine::GitLex, "https://repolex.ai/0rchard/juniper7/".to_string())].into(),
+            roots: [(Engine::GitLex, "https://subtexture.org/0rchard/juniper7/".to_string())].into(),
             stores: Default::default(),
             as_of: Default::default(),
             graphs: Default::default(),
         };
         let n = |x: &str| NamedNode::new(x).unwrap();
-        let (g, at) = (n("https://repolex.ai/0rchard/juniper7/pan/NamedGraph/pan"), GraphName::NamedNode(n("https://repolex.ai/0rchard/juniper7/pan/")));
+        let (g, at) = (n("https://subtexture.org/0rchard/juniper7/pan/NamedGraph/pan"), GraphName::NamedNode(n("https://subtexture.org/0rchard/juniper7/pan/")));
         let mut held = Gathered::default();
-        held.dataset.insert(&Quad::new(g.clone(), n("https://repolex.ai/ontology/pan/owner"), n("https://repolex.ai/0rchard/juniper7/soul/Soul/juniper7"), at.clone()));
-        held.dataset.insert(&Quad::new(g.clone(), n("https://repolex.ai/ontology/pan/visibility"), Literal::new_simple_literal(visibility), at.clone()));
+        held.dataset.insert(&Quad::new(g.clone(), n("https://subtexture.org/ontology/pan/owner"), n("https://subtexture.org/0rchard/juniper7/soul/Soul/juniper7"), at.clone()));
+        held.dataset.insert(&Quad::new(g.clone(), n("https://subtexture.org/ontology/pan/visibility"), Literal::new_simple_literal(visibility), at.clone()));
         if let Some(r) = readable_by {
-            held.dataset.insert(&Quad::new(g, n("https://repolex.ai/ontology/pan/readableBy"), n(r), at));
+            held.dataset.insert(&Quad::new(g, n("https://subtexture.org/ontology/pan/readableBy"), n(r), at));
         }
         (s, held)
     }
@@ -365,7 +365,7 @@ mod tests {
 
     #[test]
     fn a_store_shared_with_the_squad_would_be_read_by_a_squaddie() {
-        let (s, held) = store("shared", Some("https://repolex.ai/0rchard"));
+        let (s, held) = store("shared", Some("https://subtexture.org/0rchard"));
         assert!(check(&proven("wr3n", "9e8d7c"), &s, Engine::Pan, &held).is_ok());
         assert!(check(&Caller::default(), &s, Engine::Pan, &held).is_err());
         let (s, held) = store("public", None);

@@ -10,9 +10,9 @@ FINDING STORES
 Each store describes its named graphs: their kind, their owner and who may
 read them. Syrinx gathers those descriptions (never the contents). One
 store's descriptions are in one graph, named by that store's address, such
-as <https://repolex.ai/0rchard/juniper7/git-lex/>. Shared names work here:
+as <https://subtexture.org/0rchard/juniper7/git-lex/>. Shared names work here:
 
-  PREFIX subtexture: <https://repolex.ai/ontology/subtexture/>
+  PREFIX subtexture: <https://subtexture.org/ontology/subtexture/>
   SELECT ?store ?owner ?visibility WHERE {
     GRAPH ?store { ?g a subtexture:DefaultGraph ; subtexture:owner ?owner ;
                       subtexture:visibility ?visibility }
@@ -30,7 +30,7 @@ SHARED NAMES
 
 Some names mean the same thing in every store. Use these first:
 
-  PREFIX subtexture: <https://repolex.ai/ontology/subtexture/>
+  PREFIX subtexture: <https://subtexture.org/ontology/subtexture/>
 
   subtexture:Thing         anything a store counts as a thing
   subtexture:title         subtexture:description     subtexture:id
@@ -66,41 +66,41 @@ EXAMPLES
 1. What kinds of thing does my repo hold, and how many of each?
 
   SELECT ?kind (COUNT(?x) AS ?n) WHERE {
-    SERVICE <https://repolex.ai/ontology/git-lex/> { ?x a ?kind }
+    SERVICE <https://subtexture.org/ontology/git-lex/> { ?x a ?kind }
   } GROUP BY ?kind ORDER BY DESC(?n)
 
 2. My ten most recently changed documents.
 
-  PREFIX subtexture: <https://repolex.ai/ontology/subtexture/>
+  PREFIX subtexture: <https://subtexture.org/ontology/subtexture/>
   SELECT ?doc ?date WHERE {
-    SERVICE <https://repolex.ai/ontology/git-lex/> { ?doc subtexture:updatedDate ?date }
+    SERVICE <https://subtexture.org/ontology/git-lex/> { ?doc subtexture:updatedDate ?date }
   } ORDER BY DESC(?date) LIMIT 10
 
 3. Everything about one document, written the short way (name one of your own).
 
   SELECT ?p ?o WHERE {
-    SERVICE <https://repolex.ai/ontology/git-lex/> { <soul/Journal/day-8> ?p ?o }
+    SERVICE <https://subtexture.org/ontology/git-lex/> { <soul/Journal/day-8> ?p ?o }
   }
 
 4. How many images and videos do I have?
 
-  PREFIX pan: <https://repolex.ai/ontology/pan/>
+  PREFIX pan: <https://subtexture.org/ontology/pan/>
   SELECT (COUNT(?m) AS ?n) WHERE {
-    SERVICE <https://repolex.ai/ontology/pan/> { ?m a pan:Media }
+    SERVICE <https://subtexture.org/ontology/pan/> { ?m a pan:Media }
   }
 
 5. Two stores in one query: documents changed and turns spoken since a moment.
    Count inside each SERVICE block. It is far faster than fetching everything
    and counting afterwards.
 
-  PREFIX subtexture: <https://repolex.ai/ontology/subtexture/>
-  PREFIX ravel: <https://repolex.ai/ontology/ravel/>
+  PREFIX subtexture: <https://subtexture.org/ontology/subtexture/>
+  PREFIX ravel: <https://subtexture.org/ontology/ravel/>
   PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
   SELECT ?documents ?turns WHERE {
-    SERVICE <https://repolex.ai/ontology/git-lex/> {
+    SERVICE <https://subtexture.org/ontology/git-lex/> {
       SELECT (COUNT(DISTINCT ?doc) AS ?documents) WHERE {
         ?doc subtexture:updatedDate ?d . FILTER(?d >= "2026-11-19T00:00:00-08:00"^^xsd:dateTime) } }
-    SERVICE <https://repolex.ai/ontology/ravel/> {
+    SERVICE <https://subtexture.org/ontology/ravel/> {
       SELECT (COUNT(?turn) AS ?turns) WHERE {
         ?turn ravel:timestamp ?ts . FILTER(?ts >= "2026-11-19T00:00:00-08:00"^^xsd:dateTime) } }
   }
@@ -110,16 +110,16 @@ QUERYING PAN (images and videos)
 
 Which address is Pan. Inside a query sent with `syrinx sparql`:
 
-  SERVICE <https://repolex.ai/ontology/pan/>            YOUR Pan store (the
+  SERVICE <https://subtexture.org/ontology/pan/>            YOUR Pan store (the
                                                         squaddie in the path)
-  SERVICE <https://repolex.ai/0rchard/r0wan/pan/>       r0wan's Pan store, in
+  SERVICE <https://subtexture.org/0rchard/r0wan/pan/>       r0wan's Pan store, in
                                                         squad 0rchard: the
                                                         store's address, then pan/
 
 The same holds for every app: swap pan for git-lex, ravel, horae or punctum.
 
 Naming one item. An image's id is the last part of its address: in
-<https://repolex.ai/0rchard/juniper7/pan/Image/k7m2p9q4> it is k7m2p9q4.
+<https://subtexture.org/0rchard/juniper7/pan/Image/k7m2p9q4> it is k7m2p9q4.
 Inside a SERVICE block the short form <pan/Image/k7m2p9q4> is filled out to
 the full address for you. Sent with --engine pan, the text goes to pand as
 written and is NOT filled out: write the full address there.
@@ -127,11 +127,11 @@ written and is NOT filled out: write the full address there.
 Which properties exist. Ask the store which ones its images carry:
 
   SELECT ?p (COUNT(*) AS ?n) WHERE {
-    SERVICE <https://repolex.ai/ontology/pan/> {
-      ?img a <https://repolex.ai/ontology/pan/Image> ; ?p ?o }
+    SERVICE <https://subtexture.org/ontology/pan/> {
+      ?img a <https://subtexture.org/ontology/pan/Image> ; ?p ?o }
   } GROUP BY ?p ORDER BY DESC(?n)
 
-All of them are declared in pan.ttl (https://repolex.ai/ontology/pan/).
+All of them are declared in pan.ttl (https://subtexture.org/ontology/pan/).
 Among the most used: pan:shortCaption, pan:longCaption, pan:renderPrompt,
 pan:renderRequestDate, pan:width, pan:height, pan:mediaType, and
 pan:relatedToId, which links an image to its set (a pan:ImageSet).
@@ -142,12 +142,12 @@ One image, from its id to its file:
        pan info '<pan/Image/k7m2p9q4>'
      or
        SELECT ?p ?o WHERE {
-         SERVICE <https://repolex.ai/ontology/pan/> { <pan/Image/k7m2p9q4> ?p ?o } }
+         SERVICE <https://subtexture.org/ontology/pan/> { <pan/Image/k7m2p9q4> ?p ?o } }
 
   2. Its set:
-       PREFIX pan: <https://repolex.ai/ontology/pan/>
+       PREFIX pan: <https://subtexture.org/ontology/pan/>
        SELECT ?set WHERE {
-         SERVICE <https://repolex.ai/ontology/pan/> {
+         SERVICE <https://subtexture.org/ontology/pan/> {
            <pan/Image/k7m2p9q4> pan:relatedToId ?set . ?set a pan:ImageSet } }
 
   3. Its file: pand serves the bytes by the bare id, from any store, and

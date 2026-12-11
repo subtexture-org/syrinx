@@ -1,13 +1,13 @@
-@prefix horae:      <https://repolex.ai/ontology/horae/> .
-@prefix subtexture: <https://repolex.ai/ontology/subtexture/> .
+@prefix horae:      <https://subtexture.org/ontology/horae/> .
+@prefix subtexture: <https://subtexture.org/ontology/subtexture/> .
 @prefix owl:        <http://www.w3.org/2002/07/owl#> .
 @prefix rdfs:       <http://www.w3.org/2000/01/rdf-schema#> .
 @prefix xsd:        <http://www.w3.org/2001/XMLSchema#> .
 
-<https://repolex.ai/ontology/horae> a owl:Ontology ;
+<https://subtexture.org/ontology/horae> a owl:Ontology ;
     rdfs:label "Horae Ontology" ;
     rdfs:comment "Async work-queue ontology for Horae: queued items, status, pipeline step, priority, origin, and JSON payload." ;
-    owl:imports <https://repolex.ai/ontology/subtexture> ;
+    owl:imports <https://subtexture.org/ontology/subtexture> ;
     owl:versionInfo "0.1.0" .
 
 horae:NamedGraph a owl:Class ;

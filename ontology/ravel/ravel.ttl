@@ -1,10 +1,10 @@
-@prefix subtexture: <https://repolex.ai/ontology/subtexture/> .
-@prefix ravel:   <https://repolex.ai/ontology/ravel/> .
+@prefix subtexture: <https://subtexture.org/ontology/subtexture/> .
+@prefix ravel:   <https://subtexture.org/ontology/ravel/> .
 @prefix owl:     <http://www.w3.org/2002/07/owl#> .
 @prefix rdfs:    <http://www.w3.org/2000/01/rdf-schema#> .
 @prefix xsd:     <http://www.w3.org/2001/XMLSchema#> .
 
-<https://repolex.ai/ontology/ravel>
+<https://subtexture.org/ontology/ravel>
     a owl:Ontology ;
     rdfs:label "Ravel ontology" ;
     rdfs:comment "Transcript-graph vocabulary: conversational turns and the reader-annotation layer over them. Graph-only — no authored documents." ;

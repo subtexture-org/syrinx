@@ -6,9 +6,9 @@
 //! Syrinx still holds no data, and answers each SERVICE block by sending it
 //! to one of the squaddie's stores:
 //!
-//!   SERVICE <https://repolex.ai/ontology/git-lex/> { ... }   on gitlexd
-//!   SERVICE <https://repolex.ai/ontology/pan/>     { ... }   on pand
-//!   SERVICE <https://repolex.ai/ontology/ravel/>   { ... }   on raveld
+//!   SERVICE <https://subtexture.org/ontology/git-lex/> { ... }   on gitlexd
+//!   SERVICE <https://subtexture.org/ontology/pan/>     { ... }   on pand
+//!   SERVICE <https://subtexture.org/ontology/ravel/>   { ... }   on raveld
 //!
 //! The name of an engine is its ontology namespace, so a query that declares `PREFIX pan:`
 //! writes `SERVICE pan: { ... }`.
@@ -44,7 +44,7 @@ use std::fmt;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-pub const ONTOLOGY: &str = "https://repolex.ai/ontology/";
+pub const ONTOLOGY: &str = "https://subtexture.org/ontology/";
 
 /// The most rows of values one SERVICE block is narrowed with. A longer
 /// list is not sent; the block goes as written and `sources` says why.
@@ -118,7 +118,7 @@ impl DefaultServiceHandler for Handler {
             (found.clone(), engine)
         } else {
             return Err(ServiceError(format!(
-                "SERVICE <{name}> is not a store Syrinx knows. Syrinx answers SERVICE <https://repolex.ai/ontology/git-lex/>, <https://repolex.ai/ontology/pan/>, <https://repolex.ai/ontology/ravel/>, <https://repolex.ai/ontology/horae/> and <https://repolex.ai/ontology/punctum/> for the squaddie in the request path, and a store's own address as the graph of graphs gives it (GRAPH ?store {{ ... }} SERVICE ?store {{ ... }}). It never sends a query to any other address"
+                "SERVICE <{name}> is not a store Syrinx knows. Syrinx answers SERVICE <https://subtexture.org/ontology/git-lex/>, <https://subtexture.org/ontology/pan/>, <https://subtexture.org/ontology/ravel/>, <https://subtexture.org/ontology/horae/> and <https://subtexture.org/ontology/punctum/> for the squaddie in the request path, and a store's own address as the graph of graphs gives it (GRAPH ?store {{ ... }} SERVICE ?store {{ ... }}). It never sends a query to any other address"
             )));
         };
         let text = match &own_base {
@@ -620,18 +620,18 @@ mod tests {
         let second = after_lateral("SELECT * WHERE { SERVICE ?s { ?m a <http://e/M> } GRAPH ?s { ?g a <http://e/G> } }");
         assert!(second.find("GRAPH").unwrap() < second.find("LATERAL").unwrap(), "{second}");
         // A SERVICE with a fixed address is left exactly as written.
-        let fixed = after_lateral("SELECT * WHERE { ?g a <http://e/G> SERVICE <https://repolex.ai/ontology/pan/> { ?m a <http://e/M> } }");
+        let fixed = after_lateral("SELECT * WHERE { ?g a <http://e/G> SERVICE <https://subtexture.org/ontology/pan/> { ?m a <http://e/M> } }");
         assert!(!fixed.contains("LATERAL"), "{fixed}");
     }
 
     #[test]
     fn only_the_three_engines_are_a_service() {
-        assert_eq!(engine_for("https://repolex.ai/ontology/pan/"), Some(Engine::Pan));
-        assert_eq!(engine_for("https://repolex.ai/ontology/ravel/"), Some(Engine::Ravel));
-        assert_eq!(engine_for("https://repolex.ai/ontology/git-lex/"), Some(Engine::GitLex));
-        assert_eq!(engine_for("https://repolex.ai/ontology/soul/"), None);
+        assert_eq!(engine_for("https://subtexture.org/ontology/pan/"), Some(Engine::Pan));
+        assert_eq!(engine_for("https://subtexture.org/ontology/ravel/"), Some(Engine::Ravel));
+        assert_eq!(engine_for("https://subtexture.org/ontology/git-lex/"), Some(Engine::GitLex));
+        assert_eq!(engine_for("https://subtexture.org/ontology/soul/"), None);
         assert_eq!(engine_for("http://127.0.0.1:7401/query"), None);
-        assert_eq!(engine_for("https://repolex.ai/ontology/pan/x"), None);
+        assert_eq!(engine_for("https://subtexture.org/ontology/pan/x"), None);
         assert_eq!(engine_for("syrinx:pan"), None);
     }
 
@@ -639,7 +639,7 @@ mod tests {
     fn every_block_is_found_ahead_and_is_the_text_the_evaluator_sends() {
         let q = SparqlParser::new()
             .parse_query(
-                "PREFIX pan: <https://repolex.ai/ontology/pan/> PREFIX ravel: <https://repolex.ai/ontology/ravel/>
+                "PREFIX pan: <https://subtexture.org/ontology/pan/> PREFIX ravel: <https://subtexture.org/ontology/ravel/>
                  SELECT ?i ?t WHERE {
                    SERVICE pan: { SELECT ?i ?d WHERE { ?i pan:renderRequestDate ?d } LIMIT 5 }
                    OPTIONAL { SERVICE ravel: { GRAPH ?g { ?t ravel:timestamp ?ts } } }

@@ -115,7 +115,7 @@ pub struct StoreEntry {
     /// project, a shared repository, a test).
     pub squad: Option<String>,
     /// Where every address in the store starts
-    /// (`https://repolex.ai/0rchard/juniper7/`), when the daemon gives it.
+    /// (`https://subtexture.org/0rchard/juniper7/`), when the daemon gives it.
     pub root: Option<String>,
     /// The folder on this machine the store belongs to (the soul's
     /// repository), when the daemon gives one.

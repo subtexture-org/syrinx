@@ -11,8 +11,8 @@
 //!
 //! HOW IT IS LAID OUT. One store's descriptions sit in one named graph, and
 //! that graph's name is the store's own address (per tr1pl3x):
-//! `https://repolex.ai/{squad}/{user}/{engine}/`, or
-//! `https://repolex.ai/store/{name}/{engine}/` while a squaddie's stores have
+//! `https://subtexture.org/{squad}/{user}/{engine}/`, or
+//! `https://subtexture.org/store/{name}/{engine}/` while a squaddie's stores have
 //! no {squad}/{user} address yet. No port and no host. So the standard pattern
 //! says both things at once, with no vocabulary of Syrinx's own:
 //!
@@ -31,7 +31,7 @@ use std::sync::{Arc, OnceLock, RwLock};
 
 /// The one question a store is asked. The shared class is used so each store
 /// rewrites it to its own (a store states its own subclass, never the base).
-pub const QUERY: &str = "SELECT ?g ?p ?o WHERE { ?g a <https://repolex.ai/ontology/subtexture/NamedGraph> ; ?p ?o }";
+pub const QUERY: &str = "SELECT ?g ?p ?o WHERE { ?g a <https://subtexture.org/ontology/subtexture/NamedGraph> ; ?p ?o }";
 
 #[derive(Default)]
 pub struct Gathered {
@@ -103,7 +103,7 @@ impl Graphs {
             }
         }
         let refs: Vec<&str> = texts.iter().map(String::as_str).collect();
-        let index = calamus::ontology::Index::from_turtle(&refs, &["https://repolex.ai/ontology/subtexture/"]).unwrap_or_default();
+        let index = calamus::ontology::Index::from_turtle(&refs, &["https://subtexture.org/ontology/subtexture/"]).unwrap_or_default();
         status["read"] = json!(read);
         status["properties_and_classes"] = json!(index.len());
         status["problems"] = json!(problems);
@@ -125,7 +125,7 @@ impl Graphs {
     }
 }
 
-pub const PLATFORM: &str = "https://repolex.ai/";
+pub const PLATFORM: &str = "https://subtexture.org/";
 
 /// The address of one of a squaddie's stores.
 pub fn address(squaddie: &Squaddie, engine: Engine) -> String {
@@ -228,7 +228,7 @@ pub async fn gather(engines: &Engines, who: &[String]) {
 /// descriptions written in the shared names would never be found.
 /// Returns how many statements were written.
 fn described(dataset: &mut Dataset, store: &NamedNode, engine: Engine, list: &[tessera::GraphDescriptor]) -> usize {
-    let own = format!("https://repolex.ai/ontology/{}/", engine.name());
+    let own = format!("https://subtexture.org/ontology/{}/", engine.name());
     let name = |w: &str| NamedNode::new_unchecked(format!("{own}{w}"));
     let at = GraphName::NamedNode(store.clone());
     let before = dataset.len();
@@ -256,18 +256,18 @@ mod tests {
     #[test]
     fn graphs_listed_with_the_stores_are_held_as_if_queried() {
         let list: Vec<tessera::GraphDescriptor> = serde_json::from_value(json!([
-            { "graph": "https://repolex.ai/0rchard/juniper7/pan/NamedGraph/pan", "kind": "media",
-              "owner": "https://repolex.ai/0rchard/juniper7/soul/Soul/juniper7", "visibility": "shared",
-              "readableBy": ["https://repolex.ai/0rchard"] }
+            { "graph": "https://subtexture.org/0rchard/juniper7/pan/NamedGraph/pan", "kind": "media",
+              "owner": "https://subtexture.org/0rchard/juniper7/soul/Soul/juniper7", "visibility": "shared",
+              "readableBy": ["https://subtexture.org/0rchard"] }
         ])).unwrap();
-        let store = NamedNode::new("https://repolex.ai/0rchard/juniper7/pan/").unwrap();
+        let store = NamedNode::new("https://subtexture.org/0rchard/juniper7/pan/").unwrap();
         let mut dataset = Dataset::new();
         assert_eq!(described(&mut dataset, &store, Engine::Pan, &list), 4);
         // Written in Pan's own names, where a rewritten question looks.
-        let owner = NamedNode::new("https://repolex.ai/ontology/pan/owner").unwrap();
+        let owner = NamedNode::new("https://subtexture.org/ontology/pan/owner").unwrap();
         assert_eq!(dataset.iter().filter(|q| q.predicate == owner.as_ref()).count(), 1);
         let held = Gathered { dataset, stores: vec![], at: None };
-        let s = Squaddie { id: "x".into(), genesis: None, name: None, username: Some("juniper7".into()), squad: Some("0rchard".into()), folder: None, roots: [(Engine::Pan, "https://repolex.ai/0rchard/juniper7/".to_string())].into(), stores: Default::default(), as_of: Default::default(), graphs: Default::default() };
+        let s = Squaddie { id: "x".into(), genesis: None, name: None, username: Some("juniper7".into()), squad: Some("0rchard".into()), folder: None, roots: [(Engine::Pan, "https://subtexture.org/0rchard/juniper7/".to_string())].into(), stores: Default::default(), as_of: Default::default(), graphs: Default::default() };
         // Nobody identified: refused, because the graph is not public.
         assert!(crate::access::check(&crate::access::Caller::default(), &s, Engine::Pan, &held).is_err());
     }
@@ -276,7 +276,7 @@ mod tests {
     fn an_empty_graphs_list_is_the_whole_store_private_to_its_soul() {
         let d = tessera::GraphDescriptor::default();
         assert_eq!(d.visibility, tessera::Visibility::Private);
-        assert_eq!(tessera::StoreIdentity::new("0rchard", "juniper7").owner_soul_iri(), "https://repolex.ai/0rchard/juniper7/soul/Soul/juniper7");
+        assert_eq!(tessera::StoreIdentity::new("0rchard", "juniper7").owner_soul_iri(), "https://subtexture.org/0rchard/juniper7/soul/Soul/juniper7");
     }
 
     #[test]
@@ -293,22 +293,22 @@ mod tests {
     #[test]
     fn a_store_address_has_no_host_or_port_and_reads_back() {
         let mut dir = Directory { squaddies: Default::default(), engines: Default::default(), collisions: Default::default() };
-        let named = Squaddie { id: "a1b2c3".into(), genesis: None, name: None, username: Some("juniper7".into()), squad: None, folder: None, roots: [(Engine::GitLex, "https://repolex.ai/0rchard/juniper7/".to_string())].into(), stores: Default::default(), as_of: Default::default(), graphs: Default::default() };
-        let old = Squaddie { id: "0f1e2d".into(), roots: [(Engine::GitLex, "https://repolex.ai/".to_string())].into(), username: None, name: Some("commonplace".into()), ..named.clone() };
+        let named = Squaddie { id: "a1b2c3".into(), genesis: None, name: None, username: Some("juniper7".into()), squad: None, folder: None, roots: [(Engine::GitLex, "https://subtexture.org/0rchard/juniper7/".to_string())].into(), stores: Default::default(), as_of: Default::default(), graphs: Default::default() };
+        let old = Squaddie { id: "0f1e2d".into(), roots: [(Engine::GitLex, "https://subtexture.org/".to_string())].into(), username: None, name: Some("commonplace".into()), ..named.clone() };
         dir.squaddies.insert(named.id.clone(), named.clone());
         dir.squaddies.insert(old.id.clone(), old.clone());
 
         let a = address(&named, Engine::Pan);
-        assert_eq!(a, "https://repolex.ai/0rchard/juniper7/pan/");
+        assert_eq!(a, "https://subtexture.org/0rchard/juniper7/pan/");
         assert_eq!(store_of(&dir, &a).map(|(s, e)| (s.id.as_str(), e)), Some(("a1b2c3", Engine::Pan)));
 
         let b = address(&old, Engine::GitLex);
-        assert_eq!(b, "https://repolex.ai/store/commonplace/git-lex/");
+        assert_eq!(b, "https://subtexture.org/store/commonplace/git-lex/");
         assert_eq!(store_of(&dir, &b).map(|(s, e)| (s.id.as_str(), e)), Some(("0f1e2d", Engine::GitLex)));
 
-        assert!(store_of(&dir, "https://repolex.ai/git-lex/").is_none());
-        assert!(store_of(&dir, "https://repolex.ai/0rchard/nobody/pan/").is_none());
-        assert!(store_of(&dir, "https://repolex.ai/0rchard/juniper7/nothing/").is_none());
+        assert!(store_of(&dir, "https://subtexture.org/git-lex/").is_none());
+        assert!(store_of(&dir, "https://subtexture.org/0rchard/nobody/pan/").is_none());
+        assert!(store_of(&dir, "https://subtexture.org/0rchard/juniper7/nothing/").is_none());
         assert!(store_of(&dir, "http://elsewhere.example/0rchard/juniper7/pan/").is_none());
     }
 }

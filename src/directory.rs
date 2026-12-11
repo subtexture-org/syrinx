@@ -43,7 +43,7 @@ pub struct Squaddie {
     pub folder: Option<String>,
     /// Engine name -> where every address in that store starts, for the
     /// engines whose daemon says. A store that has not moved to an address
-    /// with its squad and name in it reports `https://repolex.ai/`.
+    /// with its squad and name in it reports `https://subtexture.org/`.
     pub roots: BTreeMap<Engine, String>,
     /// Engine name -> the store id as that engine's daemon spells it.
     pub stores: BTreeMap<Engine, String>,
@@ -368,7 +368,7 @@ mod tests {
         d.add(Engine::Pan, "000000".into(), None, None);
         let me = d.squaddies.get_mut("a1b2c3").unwrap();
         me.username = Some("juniper7".into());
-        me.roots.insert(Engine::GitLex, "https://repolex.ai/0rchard/juniper7/".into());
+        me.roots.insert(Engine::GitLex, "https://subtexture.org/0rchard/juniper7/".into());
         d
     }
 
@@ -376,7 +376,7 @@ mod tests {
     fn a_squaddie_is_found_by_name_and_never_by_a_first_commit_id() {
         let d = dir();
         assert_eq!(d.resolve("juniper7").unwrap().id, "a1b2c3");
-        assert_eq!(d.resolve("juniper7").unwrap().root(), Some("https://repolex.ai/0rchard/juniper7/"));
+        assert_eq!(d.resolve("juniper7").unwrap().root(), Some("https://subtexture.org/0rchard/juniper7/"));
         assert_eq!(d.resolve("juniper7").unwrap().stores.len(), 2);
         assert!(matches!(d.resolve("r0wan"), Err(ResolveError::Unknown)));
         for hex in ["a1b2c3", "a1b2c3d4", "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678", "000000"] {

@@ -191,7 +191,7 @@ What is checked, in order: the signature type is Ed25519 and is not taken
 from the token; the token's key id selects one listed key; the signature
 verifies with that key; the token's subject is exactly the address the key list gives for that key
 (its `sub` member; a key listed before 2026-11-19 has none, and for it the
-address is `https://repolex.ai/soul/Soul/` then the squaddie's id); the token is not dated in the future, has not expired, and lasts no
+address is `https://subtexture.org/soul/Soul/` then the squaddie's id); the token is not dated in the future, has not expired, and lasts no
 more than 24 hours; and it is addressed to `subtexture`.
 
 ## Names
@@ -203,12 +203,12 @@ and is never accepted in a request, never shown in an answer and never put in
 an address.
 
 Each squaddie also has `roots`: for every engine whose daemon says, where the
-addresses in that store start (`https://repolex.ai/0rchard/juniper7/`). Only
+addresses in that store start (`https://subtexture.org/0rchard/juniper7/`). Only
 gitlexd says so today. A query sent to Syrinx is read against the squaddie's
 git-lex root, so a short address works:
 
 ```sparql
-SELECT ?p ?o WHERE { SERVICE <https://repolex.ai/ontology/git-lex/> { <soul/Journal/day-8> ?p ?o } }
+SELECT ?p ?o WHERE { SERVICE <https://subtexture.org/ontology/git-lex/> { <soul/Journal/day-8> ?p ?o } }
 ```
 
 The stores are changing the shape of their addresses one engine at a time. If
@@ -288,8 +288,8 @@ block goes as written. Each block's `sources` entry shows the text sent and
 says when it was narrowed. Blocks inside OPTIONAL are sent as written.
 
 ```sparql
-PREFIX pan:   <https://repolex.ai/ontology/pan/>
-PREFIX ravel: <https://repolex.ai/ontology/ravel/>
+PREFIX pan:   <https://subtexture.org/ontology/pan/>
+PREFIX ravel: <https://subtexture.org/ontology/ravel/>
 PREFIX xsd:   <http://www.w3.org/2001/XMLSchema#>
 SELECT ?image ?turn WHERE {
   SERVICE pan: {
@@ -321,9 +321,9 @@ the exact text sent.
 Things to know:
 
 - **The engine names** are the engines' ontology namespaces:
-  `<https://repolex.ai/ontology/git-lex/>`,
-  `<https://repolex.ai/ontology/pan/>` and
-  `<https://repolex.ai/ontology/ravel/>`. With the prefix declared, write
+  `<https://subtexture.org/ontology/git-lex/>`,
+  `<https://subtexture.org/ontology/pan/>` and
+  `<https://subtexture.org/ontology/ravel/>`. With the prefix declared, write
   `SERVICE pan:`. Syrinx sends a block only to the store of the squaddie in
   the address. It never sends a query to any other address, and a block
   cannot name another squaddie.
@@ -351,7 +351,7 @@ Things to know:
 - **ravel needs `GRAPH ?g { ... }`** inside its block.
 - **git-lex repeats rows without a graph clause.** It keeps each fact in a
   current graph and a history graph. For current facts, wrap the block in
-  `GRAPH <https://repolex.ai/git-lex/NamedGraph/now> { ... }`.
+  `GRAPH <https://subtexture.org/git-lex/NamedGraph/now> { ... }`.
 - **A join that follows links needs two calls today.** "These notes, and
   the images they point to" cannot be bounded by a date in the second
   block. Ask the first store, then send the ids you got to the second
