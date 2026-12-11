@@ -1,6 +1,6 @@
 # Syrinx
 
-One address for the [Subtexture](https://github.com/repolex-ai/subtexture) stack.
+One address for the [Subtexture](https://github.com/subtexture-org/subtexture) stack.
 
 A squaddie's data lives in up to four stores, each served by its own daemon:
 its writing in git-lex (gitlexd), its media in Pan (pand), its conversation
