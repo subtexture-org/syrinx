@@ -1,0 +1,189 @@
+SYRINX GUIDE: how to write a query
+
+Syrinx holds none of your data. It passes your SPARQL query to the stores
+that hold it, and joins what comes back. The one thing it keeps, in memory,
+is what each store says about its own named graphs (see FINDING STORES).
+
+
+FINDING STORES
+
+Each store describes its named graphs: their kind, their owner and who may
+read them. Syrinx gathers those descriptions (never the contents). One
+store's descriptions are in one graph, named by that store's address, such
+as <https://subtexture.org/0rchard/juniper7/git-lex/>. Shared names work here:
+
+  PREFIX subtexture: <https://subtexture.org/ontology/subtexture/>
+  SELECT ?store ?owner ?visibility WHERE {
+    GRAPH ?store { ?g a subtexture:DefaultGraph ; subtexture:owner ?owner ;
+                      subtexture:visibility ?visibility }
+  }
+
+To ask each store found, use its address as the SERVICE:
+
+  GRAPH ?store { ?g a subtexture:DefaultGraph ; subtexture:owner ?owner }
+  SERVICE ?store { ... }
+
+Ask only stores you may read. GET /health lists whose descriptions are held.
+
+
+SHARED NAMES
+
+Some names mean the same thing in every store. Use these first:
+
+  PREFIX subtexture: <https://subtexture.org/ontology/subtexture/>
+
+  subtexture:Thing         anything a store counts as a thing
+  subtexture:title         subtexture:description     subtexture:id
+  subtexture:createdDate   subtexture:updatedDate     subtexture:relatedToId
+
+All the stores answer them.
+Every store also has names of its own, such as pan:renderRequestDate.
+
+
+WHO WROTE IT
+
+  subtexture:author        who wrote a thing. A thing may have several.
+
+The value is plain text. A person is their user name alone: "goodlux". A
+squaddie is "{username}-on-{model}" when the model is known, such as
+"r0wan-on-claude-fable-5-2", and the user name alone when it is not. User
+names hold no hyphen, so "-on-" always divides the two.
+
+  A person, exactly:
+    ?x subtexture:author "goodlux"
+
+  A squaddie on any model:
+    ?x subtexture:author ?a .
+    FILTER(?a = "r0wan" || STRSTARTS(?a, "r0wan-on-"))
+
+New on 2026-11-22 (subtexture.ttl 0.7.0). The name is declared, and no store
+checked that day held a value under it yet, so an empty answer is expected
+for now. git-lex is first to fill it; ravel follows.
+
+
+EXAMPLES
+
+1. What kinds of thing does my repo hold, and how many of each?
+
+  SELECT ?kind (COUNT(?x) AS ?n) WHERE {
+    SERVICE <https://subtexture.org/ontology/git-lex/> { ?x a ?kind }
+  } GROUP BY ?kind ORDER BY DESC(?n)
+
+2. My ten most recently changed documents.
+
+  PREFIX subtexture: <https://subtexture.org/ontology/subtexture/>
+  SELECT ?doc ?date WHERE {
+    SERVICE <https://subtexture.org/ontology/git-lex/> { ?doc subtexture:updatedDate ?date }
+  } ORDER BY DESC(?date) LIMIT 10
+
+3. Everything about one document, written the short way (name one of your own).
+
+  SELECT ?p ?o WHERE {
+    SERVICE <https://subtexture.org/ontology/git-lex/> { <soul/Journal/day-8> ?p ?o }
+  }
+
+4. How many images and videos do I have?
+
+  PREFIX pan: <https://subtexture.org/ontology/pan/>
+  SELECT (COUNT(?m) AS ?n) WHERE {
+    SERVICE <https://subtexture.org/ontology/pan/> { ?m a pan:Media }
+  }
+
+5. Two stores in one query: documents changed and turns spoken since a moment.
+   Count inside each SERVICE block. It is far faster than fetching everything
+   and counting afterwards.
+
+  PREFIX subtexture: <https://subtexture.org/ontology/subtexture/>
+  PREFIX ravel: <https://subtexture.org/ontology/ravel/>
+  PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
+  SELECT ?documents ?turns WHERE {
+    SERVICE <https://subtexture.org/ontology/git-lex/> {
+      SELECT (COUNT(DISTINCT ?doc) AS ?documents) WHERE {
+        ?doc subtexture:updatedDate ?d . FILTER(?d >= "2026-11-19T00:00:00-08:00"^^xsd:dateTime) } }
+    SERVICE <https://subtexture.org/ontology/ravel/> {
+      SELECT (COUNT(?turn) AS ?turns) WHERE {
+        ?turn ravel:timestamp ?ts . FILTER(?ts >= "2026-11-19T00:00:00-08:00"^^xsd:dateTime) } }
+  }
+
+
+QUERYING PAN (images and videos)
+
+Which address is Pan. Inside a query sent with `syrinx sparql`:
+
+  SERVICE <https://subtexture.org/ontology/pan/>            YOUR Pan store (the
+                                                        squaddie in the path)
+  SERVICE <https://subtexture.org/0rchard/r0wan/pan/>       r0wan's Pan store, in
+                                                        squad 0rchard: the
+                                                        store's address, then pan/
+
+The same holds for every app: swap pan for git-lex, ravel, horae or punctum.
+
+Naming one item. An image's id is the last part of its address: in
+<https://subtexture.org/0rchard/juniper7/pan/Image/k7m2p9q4> it is k7m2p9q4.
+Inside a SERVICE block the short form <pan/Image/k7m2p9q4> is filled out to
+the full address for you. Sent with --engine pan, the text goes to pand as
+written and is NOT filled out: write the full address there.
+
+Which properties exist. Ask the store which ones its images carry:
+
+  SELECT ?p (COUNT(*) AS ?n) WHERE {
+    SERVICE <https://subtexture.org/ontology/pan/> {
+      ?img a <https://subtexture.org/ontology/pan/Image> ; ?p ?o }
+  } GROUP BY ?p ORDER BY DESC(?n)
+
+All of them are declared in pan.ttl (https://subtexture.org/ontology/pan/).
+Among the most used: pan:shortCaption, pan:longCaption, pan:renderPrompt,
+pan:renderRequestDate, pan:width, pan:height, pan:mediaType, and
+pan:relatedToId, which links an image to its set (a pan:ImageSet).
+
+One image, from its id to its file:
+
+  1. Its facts:
+       pan info '<pan/Image/k7m2p9q4>'
+     or
+       SELECT ?p ?o WHERE {
+         SERVICE <https://subtexture.org/ontology/pan/> { <pan/Image/k7m2p9q4> ?p ?o } }
+
+  2. Its set:
+       PREFIX pan: <https://subtexture.org/ontology/pan/>
+       SELECT ?set WHERE {
+         SERVICE <https://subtexture.org/ontology/pan/> {
+           <pan/Image/k7m2p9q4> pan:relatedToId ?set . ?set a pan:ImageSet } }
+
+  3. Its file: pand serves the bytes by the bare id, from any store, and
+     Syrinx passes the same path on:
+       curl -o k7m2p9q4.png http://127.0.0.1:7405/pan/media/k7m2p9q4
+     (or http://127.0.0.1:7401/pan/media/k7m2p9q4 from pand itself). No
+     query and no path on disk is needed.
+
+
+STORED QUERIES
+
+A query worth keeping is saved once as a Query document in your soul (or a
+kit delivers one), and run by its id, exactly as stored, angle brackets
+included. Quote it: a shell reads < as a file.
+
+  syrinx query                             lists yours: id, service, title
+  syrinx query '<soul/Query/recent>'       runs that one
+  syrinx query '<soul/Query/changed-since>' since=2026-11-01T00:00:00-08:00
+
+`query '<id>'` runs a stored query. `sparql "<text>"` runs SPARQL you type.
+Each stored query names one service. git-lex, pan, ravel, horae or punctum:
+the text is written plainly for that one store, with no SERVICE block.
+syrinx: the text names its stores in SERVICE blocks, as the examples above.
+
+
+KNOWN TODAY (things that will be lined up, and what to do until then)
+
+- There is no shared name for "when it happened". It is
+  pan:renderRequestDate for an image, ravel:timestamp for a turn, and
+  subtexture:updatedDate or subtexture:createdDate for a document.
+- One save can change many documents at once (a rename, a kit update), and
+  they then all carry the same subtexture:updatedDate.
+- To add time to a date, subtract a negative duration. Adding fails in the
+  engine underneath.
+- A shared name inside FILTER (FILTER(?p = subtexture:title)) is compared
+  with what is stored and matches nothing. Put the name in the pattern.
+
+An empty answer with no error usually means a name no store holds. Run
+example 1 against that store to see the names it does hold.

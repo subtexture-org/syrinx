@@ -1,0 +1,1300 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Syrinx",
+    "version": "0.31.0",
+    "license": {
+      "name": "Apache-2.0",
+      "identifier": "Apache-2.0"
+    },
+    "description": "One address for the Subtexture stack. Asks gitlexd, pand, raveld, horaed and punctumd. The paths under an app's name (`/pan/...`, `/ravel/...`, `/git-lex/...`, `/horae/...`, `/punctum/...`) are the same ones that daemon answers on its own port: a SPARQL query (`POST /{app}/{squad}/{name}/sparql`) and anything that reads (`GET`) are passed to the daemon and its answer passed back as it is. Requests that change something are not passed on. `POST /syrinx/{squad}/{name}/sparql` is Syrinx's own: one query with SERVICE blocks, joined across stores. A squaddie is named by squad and user name, never by a first-commit id. A squaddie may prove who it is with `Authorization: Bearer <token>`, the token `git lex identity token` prints; the header is passed on to each daemon."
+  },
+  "servers": [
+    {
+      "url": "http://127.0.0.1:7405"
+    }
+  ],
+  "paths": {
+    "/syrinx/health": {
+      "get": {
+        "operationId": "syrinxHealth",
+        "summary": "Syrinx's version, each daemon's latest answer, the stores listed, and the last two hours of requests. Answered from memory; asks no daemon",
+        "responses": {
+          "200": {
+            "description": "Always 200; read `up` per engine.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "version": {
+                      "type": "string"
+                    },
+                    "squaddies": {
+                      "type": "integer"
+                    },
+                    "engines": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "object",
+                        "properties": {
+                          "daemon": {
+                            "type": "string"
+                          },
+                          "address": {
+                            "type": "string"
+                          },
+                          "up": {
+                            "type": "boolean"
+                          },
+                          "stores": {
+                            "type": [
+                              "integer",
+                              "null"
+                            ]
+                          },
+                          "error": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        }
+                      }
+                    },
+                    "identity": {
+                      "type": "object",
+                      "properties": {
+                        "keys_file": {
+                          "type": "string"
+                        },
+                        "squaddies_with_a_key": {
+                          "type": "integer"
+                        },
+                        "error": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      }
+                    },
+                    "service": {
+                      "type": "string"
+                    },
+                    "startedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "authMode": {
+                      "type": "string",
+                      "description": "`permissive`: every read is checked and none is refused."
+                    },
+                    "directoryAgeSecs": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "description": "How old the daemons' store lists shown here are. Null before the first read."
+                    },
+                    "upstreamLastAnswer": {
+                      "type": "object",
+                      "description": "By daemon name: the last time Syrinx asked it anything, and how that went.",
+                      "additionalProperties": {
+                        "type": "object",
+                        "properties": {
+                          "at": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "ok": {
+                            "type": "boolean"
+                          },
+                          "detail": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        }
+                      }
+                    },
+                    "stores": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Store"
+                      }
+                    },
+                    "last2h": {
+                      "type": "object",
+                      "description": "Requests answered in the last two hours, in 24 buckets of five minutes, oldest first. Health itself is not counted.",
+                      "properties": {
+                        "bucketSeconds": {
+                          "type": "integer"
+                        },
+                        "bucketStartEpoch": {
+                          "type": "integer",
+                          "description": "When the oldest bucket began, in seconds since 1970."
+                        },
+                        "processed": {
+                          "type": "integer"
+                        },
+                        "failed": {
+                          "type": "integer"
+                        },
+                        "meanMs": {
+                          "type": "number"
+                        },
+                        "p95Ms": {
+                          "type": "number"
+                        },
+                        "maxMs": {
+                          "type": "number"
+                        },
+                        "byKind": {
+                          "type": "object",
+                          "additionalProperties": {
+                            "type": "integer"
+                          }
+                        },
+                        "processedBuckets": {
+                          "type": "array",
+                          "items": {
+                            "type": "integer"
+                          }
+                        },
+                        "failedBuckets": {
+                          "type": "array",
+                          "items": {
+                            "type": "integer"
+                          }
+                        }
+                      }
+                    },
+                    "config": {
+                      "type": "object",
+                      "description": "The settings files Syrinx looked for at start, and whether each was there.",
+                      "properties": {
+                        "file": {
+                          "type": "string"
+                        },
+                        "found": {
+                          "type": "boolean"
+                        },
+                        "shared_file": {
+                          "type": "string"
+                        },
+                        "shared_found": {
+                          "type": "boolean"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/BadToken"
+          }
+        }
+      }
+    },
+    "/syrinx/whoami": {
+      "get": {
+        "operationId": "syrinxWhoami",
+        "summary": "Who the caller is, as Syrinx sees it, and the stores listed for them",
+        "responses": {
+          "200": {
+            "description": "`caller` is null when no token was sent.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "caller": {
+                      "$ref": "#/components/schemas/Caller"
+                    },
+                    "squaddie": {
+                      "oneOf": [
+                        {
+                          "$ref": "#/components/schemas/Squaddie"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "note": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/BadToken"
+          }
+        }
+      }
+    },
+    "/syrinx/stores": {
+      "get": {
+        "operationId": "syrinxStores",
+        "summary": "Every store the daemons list, by squad and name",
+        "responses": {
+          "200": {
+            "description": "A bare list, as each daemon's own stores route gives.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Store"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/health": {
+      "get": {
+        "operationId": "health",
+        "summary": "Syrinx's version, each daemon's latest answer, the stores listed, and the last two hours of requests. Answered from memory; asks no daemon (the older path for /syrinx/health)",
+        "responses": {
+          "200": {
+            "description": "Always 200; read `up` per engine.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "version": {
+                      "type": "string"
+                    },
+                    "squaddies": {
+                      "type": "integer"
+                    },
+                    "engines": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "object",
+                        "properties": {
+                          "daemon": {
+                            "type": "string"
+                          },
+                          "address": {
+                            "type": "string"
+                          },
+                          "up": {
+                            "type": "boolean"
+                          },
+                          "stores": {
+                            "type": [
+                              "integer",
+                              "null"
+                            ]
+                          },
+                          "error": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        }
+                      }
+                    },
+                    "identity": {
+                      "type": "object",
+                      "properties": {
+                        "keys_file": {
+                          "type": "string"
+                        },
+                        "squaddies_with_a_key": {
+                          "type": "integer"
+                        },
+                        "error": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      }
+                    },
+                    "service": {
+                      "type": "string"
+                    },
+                    "startedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "authMode": {
+                      "type": "string",
+                      "description": "`permissive`: every read is checked and none is refused."
+                    },
+                    "directoryAgeSecs": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ],
+                      "description": "How old the daemons' store lists shown here are. Null before the first read."
+                    },
+                    "upstreamLastAnswer": {
+                      "type": "object",
+                      "description": "By daemon name: the last time Syrinx asked it anything, and how that went.",
+                      "additionalProperties": {
+                        "type": "object",
+                        "properties": {
+                          "at": {
+                            "type": "string",
+                            "format": "date-time"
+                          },
+                          "ok": {
+                            "type": "boolean"
+                          },
+                          "detail": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        }
+                      }
+                    },
+                    "stores": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Store"
+                      }
+                    },
+                    "last2h": {
+                      "type": "object",
+                      "description": "Requests answered in the last two hours, in 24 buckets of five minutes, oldest first. Health itself is not counted.",
+                      "properties": {
+                        "bucketSeconds": {
+                          "type": "integer"
+                        },
+                        "bucketStartEpoch": {
+                          "type": "integer",
+                          "description": "When the oldest bucket began, in seconds since 1970."
+                        },
+                        "processed": {
+                          "type": "integer"
+                        },
+                        "failed": {
+                          "type": "integer"
+                        },
+                        "meanMs": {
+                          "type": "number"
+                        },
+                        "p95Ms": {
+                          "type": "number"
+                        },
+                        "maxMs": {
+                          "type": "number"
+                        },
+                        "byKind": {
+                          "type": "object",
+                          "additionalProperties": {
+                            "type": "integer"
+                          }
+                        },
+                        "processedBuckets": {
+                          "type": "array",
+                          "items": {
+                            "type": "integer"
+                          }
+                        },
+                        "failedBuckets": {
+                          "type": "array",
+                          "items": {
+                            "type": "integer"
+                          }
+                        }
+                      }
+                    },
+                    "config": {
+                      "type": "object",
+                      "description": "The settings files Syrinx looked for at start, and whether each was there.",
+                      "properties": {
+                        "file": {
+                          "type": "string"
+                        },
+                        "found": {
+                          "type": "boolean"
+                        },
+                        "shared_file": {
+                          "type": "string"
+                        },
+                        "shared_found": {
+                          "type": "boolean"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/BadToken"
+          }
+        }
+      }
+    },
+    "/squad": {
+      "get": {
+        "operationId": "listSquad",
+        "summary": "The members of the squad, and which engines hold a store for each. Stores that belong to no squad (projects, shared repositories, tests) are not listed here",
+        "responses": {
+          "200": {
+            "description": "The squaddies the daemons list right now.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "squad": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Squaddie"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/BadToken"
+          }
+        }
+      }
+    },
+    "/squad/{name}": {
+      "get": {
+        "operationId": "getSquaddie",
+        "summary": "One squaddie",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The squaddie's user name, such as `juniper7`. GET /squad lists them. A first-commit id is not accepted."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The squaddie.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "squaddie": {
+                      "$ref": "#/components/schemas/Squaddie"
+                    },
+                    "engines": {
+                      "type": "object"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The name is not a name.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No daemon lists that squaddie.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The id matches more than one squaddie.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The squaddie was not found and a daemon was down, so it cannot be ruled out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/BadToken"
+          }
+        }
+      }
+    },
+    "/openapi.json": {
+      "get": {
+        "operationId": "openapi",
+        "summary": "This description",
+        "responses": {
+          "200": {
+            "description": "OpenAPI 3.1 JSON."
+          },
+          "401": {
+            "$ref": "#/components/responses/BadToken"
+          }
+        }
+      }
+    },
+    "/whoami": {
+      "get": {
+        "operationId": "whoami",
+        "summary": "Who the caller is, as Syrinx sees it, and the stores listed for them (the older path for /syrinx/whoami)",
+        "responses": {
+          "200": {
+            "description": "`caller` is null when no token was sent.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "caller": {
+                      "$ref": "#/components/schemas/Caller"
+                    },
+                    "squaddie": {
+                      "oneOf": [
+                        {
+                          "$ref": "#/components/schemas/Squaddie"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "note": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/BadToken"
+          }
+        }
+      }
+    },
+    "/{app}/{squad}/{name}/sparql": {
+      "post": {
+        "operationId": "passThroughSparql",
+        "summary": "One SPARQL question to one store, on the stack-wide path",
+        "description": "The stack-wide route: the same path each daemon answers on its own port (`/pan/0rchard/r0wan/sparql`), passed through to that daemon. SPARQL 1.1 Protocol. Read-only. Send the query as the body with `Content-Type: application/sparql-query`.\n\nShared names (`subtexture:`) work in every store. Examples to copy:\n\nWhat kinds of thing a store holds, and how many of each (any app):\n\n```sparql\nSELECT ?kind (COUNT(?x) AS ?n) WHERE { ?x a ?kind } GROUP BY ?kind ORDER BY DESC(?n)\n```\n\nThe ten most recently changed documents (`git-lex`):\n\n```sparql\nPREFIX subtexture: <https://subtexture.org/ontology/subtexture/>\nSELECT ?doc ?date WHERE { ?doc subtexture:updatedDate ?date } ORDER BY DESC(?date) LIMIT 10\n```\n\nHow many images and videos (`pan`):\n\n```sparql\nPREFIX pan: <https://subtexture.org/ontology/pan/>\nSELECT (COUNT(?m) AS ?n) WHERE { ?m a pan:Media }\n```\n\nHow many scoring trials (`punctum`):\n\n```sparql\nPREFIX punctum: <https://subtexture.org/ontology/punctum/>\nSELECT (COUNT(?t) AS ?trials) WHERE { GRAPH ?g { ?t a punctum:Trial } }\n```\n\nThe named graphs a store has, with owner and visibility (any app):\n\n```sparql\nPREFIX subtexture: <https://subtexture.org/ontology/subtexture/>\nSELECT ?g ?p ?o WHERE { ?g a subtexture:NamedGraph ; ?p ?o }\n```",
+        "parameters": [
+          {
+            "name": "app",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "git-lex",
+                "pan",
+                "ravel",
+                "horae",
+                "punctum"
+              ]
+            },
+            "description": "The app that holds the store."
+          },
+          {
+            "name": "squad",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The squad's name on record, such as `0rchard`."
+          },
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The squaddie's user name, such as `juniper7`."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/sparql-query": {
+              "schema": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The standard results document, as the daemon returned it, with nothing wrapped round it. A CONSTRUCT answers `application/n-triples`.",
+            "content": {
+              "application/sparql-results+json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The daemon refused the query."
+          },
+          "404": {
+            "description": "No such app, squad, squaddie or store."
+          },
+          "503": {
+            "description": "The daemon did not answer."
+          }
+        }
+      },
+      "get": {
+        "operationId": "passThroughSparqlGet",
+        "summary": "The same, with the query in `?query=`",
+        "description": "The stack-wide route: the same path each daemon answers on its own port (`/pan/0rchard/r0wan/sparql`), passed through to that daemon. SPARQL 1.1 Protocol. Read-only. Send the query as the body with `Content-Type: application/sparql-query`. The query goes in `?query=`. The examples are under the POST form of this route.",
+        "parameters": [
+          {
+            "name": "app",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "git-lex",
+                "pan",
+                "ravel",
+                "horae",
+                "punctum"
+              ]
+            },
+            "description": "The app that holds the store."
+          },
+          {
+            "name": "squad",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The squad's name on record, such as `0rchard`."
+          },
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The squaddie's user name, such as `juniper7`."
+          },
+          {
+            "name": "query",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The standard results document, as the daemon returned it, with nothing wrapped round it. A CONSTRUCT answers `application/n-triples`.",
+            "content": {
+              "application/sparql-results+json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The daemon refused the query."
+          },
+          "404": {
+            "description": "No such app, squad, squaddie or store."
+          },
+          "503": {
+            "description": "The daemon did not answer."
+          }
+        }
+      }
+    },
+    "/syrinx/{squad}/{name}/sparql": {
+      "post": {
+        "operationId": "sparqlFederated",
+        "summary": "One SPARQL question with SERVICE blocks, one block per engine, joined by Syrinx (trial)",
+        "description": "Syrinx's own query, on the stack-wide path with Syrinx as the app. SPARQL 1.1 Federated Query.\n\n**Every part that reads a store goes inside a `SERVICE` block.** Outside one, Syrinx answers only from what it holds itself: each store's description of its named graphs. A query with no `SERVICE` block asks no store; the answer then carries a `note` saying so and `sources` is empty.\n\nThe service names are the apps' ontology namespaces: `<https://subtexture.org/ontology/git-lex/>`, `<https://subtexture.org/ontology/pan/>`, `<https://subtexture.org/ontology/ravel/>`, `<https://subtexture.org/ontology/horae/>`, `<https://subtexture.org/ontology/punctum/>`. Each block goes to that app's store for the squaddie in the path. Rows found in one block are not passed into the next, so bound every block yourself. Count inside the block; it is far faster than fetching rows and counting afterwards.\n\nExamples to copy:\n\nOne store, counted inside the block:\n\n```sparql\nPREFIX punctum: <https://subtexture.org/ontology/punctum/>\nSELECT ?trials WHERE {\n  SERVICE <https://subtexture.org/ontology/punctum/> {\n    SELECT (COUNT(?t) AS ?trials) WHERE { GRAPH ?g { ?t a punctum:Trial } }\n  }\n}\n```\n\nTwo stores in one answer:\n\n```sparql\nPREFIX subtexture: <https://subtexture.org/ontology/subtexture/>\nPREFIX pan: <https://subtexture.org/ontology/pan/>\nSELECT ?documents ?media WHERE {\n  SERVICE <https://subtexture.org/ontology/git-lex/> {\n    SELECT (COUNT(DISTINCT ?d) AS ?documents) WHERE { ?d subtexture:updatedDate ?when } }\n  SERVICE <https://subtexture.org/ontology/pan/> {\n    SELECT (COUNT(?m) AS ?media) WHERE { ?m a pan:Media } }\n}\n```\n\nWhich stores exist and who owns them, from the descriptions Syrinx holds (no `SERVICE` needed):\n\n```sparql\nPREFIX subtexture: <https://subtexture.org/ontology/subtexture/>\nSELECT DISTINCT ?store ?owner WHERE {\n  GRAPH ?store { ?g subtexture:owner ?owner }\n}\n```\n\nEvery store of one app at once: find them in the descriptions, then ask each by its own address:\n\n```sparql\nPREFIX subtexture: <https://subtexture.org/ontology/subtexture/>\nPREFIX pan: <https://subtexture.org/ontology/pan/>\nSELECT ?store ?n WHERE {\n  GRAPH ?store { ?g a pan:NamedGraph }\n  SERVICE ?store { SELECT (COUNT(?m) AS ?n) WHERE { ?m a pan:Media } }\n}\n```\n\nThe same patterns, with more notes, print from the command `syrinx guide`.",
+        "externalDocs": {
+          "url": "https://www.w3.org/TR/sparql11-federated-query/"
+        },
+        "parameters": [
+          {
+            "name": "squad",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The squad's name on record, such as `0rchard`."
+          },
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The squaddie's user name, such as `juniper7`. GET /squad lists them. A first-commit id is not accepted."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/sparql-query": {
+              "schema": {
+                "type": "string"
+              }
+            },
+            "text/plain": {
+              "schema": {
+                "type": "string"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "query"
+                ],
+                "properties": {
+                  "query": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The joined result, and one `sources` entry per block that was sent.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "squaddie": {
+                      "$ref": "#/components/schemas/Squaddie"
+                    },
+                    "status": {
+                      "type": "string"
+                    },
+                    "result": {
+                      "type": "object",
+                      "description": "W3C SPARQL 1.1 Query Results JSON.",
+                      "externalDocs": {
+                        "url": "https://www.w3.org/TR/sparql11-results-json/"
+                      }
+                    },
+                    "error": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "sources": {
+                      "type": "array",
+                      "items": {
+                        "allOf": [
+                          {
+                            "$ref": "#/components/schemas/Answer"
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "rows": {
+                                "type": "integer"
+                              },
+                              "ms": {
+                                "type": "integer"
+                              },
+                              "reused": {
+                                "type": "integer"
+                              },
+                              "sent": {
+                                "type": "string",
+                                "description": "The exact text sent to the engine."
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    },
+                    "caller": {
+                      "$ref": "#/components/schemas/Caller"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The text is not a SPARQL query, or a squaddie id error.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No daemon lists that squaddie.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The id matches more than one squaddie.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The squaddie was not found and a daemon was down, so it cannot be ruled out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/BadToken"
+          }
+        }
+      }
+    },
+    "/git-lex/{squad}/{name}/query": {
+      "post": {
+        "operationId": "storedQuery",
+        "summary": "Fetch a stored query from a soul, with its parameters filled in",
+        "description": "Handed to gitlexd as it came, and gitlexd's answer handed back as it is. A stored query is a Query document saved in a soul or delivered by a kit. The answer holds the SPARQL text with the parameters already bound, and `service`: the one store the text is written for (`git-lex`, `pan`, `ravel`, `horae`, `punctum`), or `syrinx` when it names several stores in `SERVICE` blocks. This route fetches the query and does not run it. `syrinx query '<id>'` fetches and runs it; by hand, send `sparql` to `POST /{service}/{squad}/{name}/sparql`. The query is named by its id exactly as stored, angle brackets included, in the body. `GET` on this same path lists the soul's stored queries: `{\"queries\": [{\"id\", \"service\", \"title\", \"parameters\"}]}`.",
+        "parameters": [
+          {
+            "name": "squad",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The squad's name on record, such as `0rchard`."
+          },
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The squaddie's user name, such as `juniper7`."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "id"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "params": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              "example": {
+                "id": "<soul/Query/recent>",
+                "params": {
+                  "since": "2026-11-01"
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The stored query, ready to run.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "id": "<soul/Query/recent>",
+                  "file": "Soul/Query/recent.md",
+                  "service": "git-lex",
+                  "sparql": "SELECT ...",
+                  "title": "What changed lately",
+                  "parameters": [
+                    "since:date=2026-11-20"
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "gitlexd's own error, in plain words: `{\"error\": \"...\"}`."
+          }
+        }
+      },
+      "get": {
+        "operationId": "storedQueries",
+        "summary": "List a soul's stored queries",
+        "description": "Handed to gitlexd as it came. Each query is named by its id, exactly as stored, angle brackets included. `service` is `null` for a query that names none yet.",
+        "parameters": [
+          {
+            "name": "squad",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The squad's name on record, such as `0rchard`."
+          },
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The squaddie's user name, such as `juniper7`."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The stored queries.",
+            "content": {
+              "application/json": {
+                "example": {
+                  "queries": [
+                    {
+                      "id": "<soul/Query/recent>",
+                      "service": "git-lex",
+                      "title": "What changed lately",
+                      "parameters": []
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "gitlexd's own error: `{\"error\": \"...\"}`."
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Error": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string"
+          }
+        }
+      },
+      "Squaddie": {
+        "type": "object",
+        "description": "One squaddie, and which engines hold a store for it. Known by name: no first-commit id is shown.",
+        "properties": {
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The user name, such as `juniper7`. This is what goes in `/squad/{name}/...`."
+          },
+          "squad": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The squad it belongs to. Null for a store that belongs to no squad."
+          },
+          "folder": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The folder on this machine that holds its repository."
+          },
+          "roots": {
+            "type": "object",
+            "description": "Engine name to the address every name in that store starts with, such as `https://subtexture.org/0rchard/juniper7/`.",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "stores": {
+            "type": "array",
+            "description": "The engines that hold a store for it.",
+            "items": {
+              "type": "string"
+            }
+          },
+          "as_of": {
+            "type": "object",
+            "description": "Engine name to how current its store is.",
+            "additionalProperties": {
+              "type": "object"
+            }
+          }
+        }
+      },
+      "Answer": {
+        "type": "object",
+        "description": "One engine's answer, labelled with where it came from.",
+        "required": [
+          "squaddie",
+          "engine",
+          "status"
+        ],
+        "properties": {
+          "squaddie": {
+            "type": "string",
+            "description": "The squaddie's short id, as a label."
+          },
+          "engine": {
+            "type": "string",
+            "enum": [
+              "git-lex",
+              "pan",
+              "ravel",
+              "horae",
+              "punctum"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "no_store",
+              "engine_down",
+              "bad_query",
+              "error",
+              "denied"
+            ]
+          },
+          "as_of": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "How current the store was just before the question was sent. git-lex: `synced_to`, `syncing`, `last_error`. ravel: `last_sync`, `last_error`. pan: absent, pand reports nothing."
+          },
+          "result": {
+            "type": "object",
+            "description": "W3C SPARQL 1.1 Query Results JSON.",
+            "externalDocs": {
+              "url": "https://www.w3.org/TR/sparql11-results-json/"
+            }
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "caller": {
+            "$ref": "#/components/schemas/Caller"
+          }
+        }
+      },
+      "Caller": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "description": "Who asked. Null when no token was sent. Two values: who the request is for, and which service is acting for them, if any.",
+        "required": [
+          "squaddie",
+          "actor"
+        ],
+        "properties": {
+          "squaddie": {
+            "type": "string",
+            "description": "The full 40-character id of the squaddie or person the request is for (the token's sub)."
+          },
+          "actor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The name of the service acting for them, when the token was a service's token carrying a grant. Null when they are acting for themselves."
+          }
+        }
+      },
+      "StoreAnswer": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Answer"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "squaddie": {
+                "$ref": "#/components/schemas/Squaddie"
+              }
+            }
+          }
+        ],
+        "description": "One engine's answer. At the top level of a response `squaddie` is always the full record."
+      },
+      "Store": {
+        "type": "object",
+        "properties": {
+          "org": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The squad the store belongs to."
+          },
+          "store": {
+            "type": "string",
+            "description": "The store's name."
+          },
+          "folder": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "base": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where every address in the store starts."
+          },
+          "apps": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "as_of": {
+            "type": "object",
+            "description": "By app: how current that app says its store is."
+          }
+        }
+      }
+    },
+    "securitySchemes": {
+      "squaddieToken": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "description": "A JSON Web Token (git-lex). Either an identity's own token, signed with its own Ed25519 key and checked against the host's key list, ~/.lex/identity/jwks.json; or a service's token, signed with the service's key and carrying the grant that the one it acts for signed, checked against the key list and ~/.lex/identity/grants.json. The grant's scope words are read and not enforced yet."
+      }
+    },
+    "responses": {
+      "BadToken": {
+        "description": "A token was sent and failed the check. The `WWW-Authenticate` header and the body say why.",
+        "headers": {
+          "WWW-Authenticate": {
+            "schema": {
+              "type": "string"
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "NeedsToken": {
+        "description": "No token was sent, so there is no caller whose stores to use. Or a token was sent and failed the check.",
+        "headers": {
+          "WWW-Authenticate": {
+            "schema": {
+              "type": "string"
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      }
+    }
+  },
+  "security": [
+    {},
+    {
+      "squaddieToken": []
+    }
+  ]
+}

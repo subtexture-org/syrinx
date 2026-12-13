@@ -1,0 +1,281 @@
+@prefix subtexture: <https://subtexture.org/ontology/subtexture/> .
+@prefix ravel:   <https://subtexture.org/ontology/ravel/> .
+@prefix owl:     <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs:    <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd:     <http://www.w3.org/2001/XMLSchema#> .
+
+<https://subtexture.org/ontology/ravel>
+    a owl:Ontology ;
+    rdfs:label "Ravel ontology" ;
+    rdfs:comment "Transcript-graph vocabulary: conversational turns and the reader-annotation layer over them. Graph-only — no authored documents." ;
+    owl:versionInfo "0.11.0" .
+
+ravel:Turn a owl:Class ;
+    rdfs:subClassOf subtexture:Thing ;
+    rdfs:label "Turn" ;
+    rdfs:comment "One conversational event in a transcript (a user or assistant message). Written by ravel's projector, never authored by hand." .
+
+ravel:turnId a owl:DatatypeProperty ;
+    rdfs:label "turnId" ;
+    rdfs:comment "Unique identifier for this turn — the transcript event's stable id (the idempotency key). Unique within the class." ;
+    rdfs:domain ravel:Turn ;
+    rdfs:range xsd:string .
+
+ravel:parentTurn a owl:ObjectProperty ;
+    rdfs:label "parentTurn" ;
+    rdfs:comment "The turn this one replies to — the reply-to spine. Absent at a conversation root or compaction break." ;
+    rdfs:domain ravel:Turn ;
+    rdfs:range ravel:Turn .
+
+ravel:role a owl:DatatypeProperty ;
+    rdfs:label "role" ;
+    rdfs:comment "Speaker role as the source dialect states it ('user', 'assistant', …). Deliberately NOT an enum: dialects may add roles and ravel records, not police, them." ;
+    rdfs:domain ravel:Turn ;
+    rdfs:range xsd:string .
+
+ravel:timestamp a owl:DatatypeProperty ;
+    rdfs:label "timestamp" ;
+    rdfs:comment "When this turn happened. THE FEDERATION TIME ANCHOR: shared xsd:dateTime contract with pan:renderRequestDate and pan:mediaCreatedDate (and git2:xsdDateTimeDerived) — cross-store time-window joins depend on this staying xsd:dateTime. Do not 'improve' it." ;
+    rdfs:domain ravel:Turn ;
+    rdfs:range xsd:dateTime .
+
+ravel:text a owl:DatatypeProperty ;
+    rdfs:label "text" ;
+    rdfs:comment "The turn's concatenated text content, when any." ;
+    rdfs:domain ravel:Turn ;
+    rdfs:range xsd:string .
+
+ravel:author a owl:DatatypeProperty ;
+    rdfs:label "author" ;
+    rdfs:comment "Who wrote this turn: '{username}-on-{model}' for a reply whose record names the model that ran (e.g. 'agent1-on-model-a', 'agent2-on-model-b'), the bare '{username}' when it names none, and always bare for a person ('alice'). On a herdr message it is the user the sender line names, which is that sender's word and not proof. Absent when the record names no one: tool output, harness notices, a subagent's prompt. A model is never guessed. Usernames hold no dash, so the first '-on-' ends the username. Multi-valued." ;
+    rdfs:domain ravel:Turn ;
+    rdfs:range xsd:string ;
+    owl:equivalentProperty subtexture:author .
+
+ravel:modelSetting a owl:DatatypeProperty ;
+    rdfs:label "modelSetting" ;
+    rdfs:comment "The model setting in force for this turn, as the harness last announced it in this conversation (Antigravity's Model Selection notices, e.g. 'Gemini 4 Argon (Medium)'). A setting, not a report of what ran: a change made outside the conversation is not seen." ;
+    rdfs:domain ravel:Turn ;
+    rdfs:range xsd:string .
+
+ravel:claimedSender a owl:DatatypeProperty ;
+    rdfs:label "claimedSender" ;
+    rdfs:comment "The herdr name the sender of this turn gave for itself on the turn's herdr sender line. A claim, not proof; absent when the line gave none." ;
+    rdfs:domain ravel:Turn ;
+    rdfs:range xsd:string .
+
+ravel:claimedSenderPane a owl:DatatypeProperty ;
+    rdfs:label "claimedSenderPane" ;
+    rdfs:comment "The herdr pane id the sender of this turn gave for itself (e.g. 'w9:p1'). A claim, not proof." ;
+    rdfs:domain ravel:Turn ;
+    rdfs:range xsd:string .
+
+ravel:claimedSenderSession a owl:DatatypeProperty ;
+    rdfs:label "claimedSenderSession" ;
+    rdfs:comment "The harness session id the sender of this turn gave for itself: the id its own transcript is filed under. A claim, not proof." ;
+    rdfs:domain ravel:Turn ;
+    rdfs:range xsd:string .
+
+ravel:claimedSenderSoul a owl:DatatypeProperty ;
+    rdfs:label "claimedSenderSoul" ;
+    rdfs:comment "The first commit, all 40 characters, the sender of this turn gave as its soul. A claim, not proof; written only when it is exactly 40 hex characters." ;
+    rdfs:domain ravel:Turn ;
+    rdfs:range xsd:string .
+
+ravel:claimedSenderUser a owl:DatatypeProperty ;
+    rdfs:label "claimedSenderUser" ;
+    rdfs:comment "The username the sender of this turn gave for itself. A claim, not proof; written only when it fits the username rule (lowercase letters and digits, single dashes between)." ;
+    rdfs:domain ravel:Turn ;
+    rdfs:range xsd:string .
+
+ravel:relatedToId a owl:ObjectProperty ;
+    rdfs:label "relatedToId" ;
+    rdfs:comment "Another Thing this one relates to: in the memory graph, a note to each turn it was written from, and a merge to its two halves." ;
+    owl:equivalentProperty subtexture:relatedToId ;
+    rdfs:domain subtexture:Thing ;
+    rdfs:range subtexture:Thing .
+
+ravel:NamedGraph a owl:Class ;
+    rdfs:subClassOf subtexture:NamedGraph ;
+    rdfs:label "NamedGraph" ;
+    rdfs:comment "A named graph in a soul's ravel store, described in the store's unnamed graph with the graph's own IRI as subject." .
+
+ravel:TranscriptGraph a owl:Class ;
+    rdfs:subClassOf ravel:NamedGraph , subtexture:DefaultGraph ;
+    rdfs:label "TranscriptGraph" ;
+    rdfs:comment "A named graph holding the turns of one conversation transcript, included in the store's default query view." .
+
+ravel:MemoryGraph a owl:Class ;
+    rdfs:subClassOf ravel:NamedGraph , subtexture:DefaultGraph ;
+    rdfs:label "MemoryGraph" ;
+    rdfs:comment "A named graph holding a soul's OptMem memory tree and links to source turns, included in the store's default query view." .
+
+ravel:owner a owl:ObjectProperty ;
+    owl:equivalentProperty subtexture:owner ;
+    rdfs:label "owner" ;
+    rdfs:comment "The Soul or entity that owns this ravel named graph; always permitted access." ;
+    rdfs:domain ravel:NamedGraph ;
+    rdfs:range subtexture:Thing .
+
+ravel:visibility a owl:DatatypeProperty ;
+    owl:equivalentProperty subtexture:visibility ;
+    rdfs:label "visibility" ;
+    rdfs:comment "Access policy for this ravel named graph: 'private' (owner only, default when omitted), 'shared' (owner plus readableBy), or 'public'." ;
+    rdfs:domain ravel:NamedGraph ;
+    rdfs:range subtexture:VisibilityValue .
+
+ravel:readableBy a owl:ObjectProperty ;
+    owl:equivalentProperty subtexture:readableBy ;
+    rdfs:label "readableBy" ;
+    rdfs:comment "A Soul or squad Thing permitted to read this ravel named graph when visibility is 'shared'; multi-valued." ;
+    rdfs:domain ravel:NamedGraph ;
+    rdfs:range subtexture:Thing .
+
+ravel:NamedGraph rdfs:subClassOf
+    [ a owl:Restriction ; owl:onProperty ravel:owner      ; owl:maxCardinality 1 ] ,
+    [ a owl:Restriction ; owl:onProperty ravel:visibility ; owl:maxCardinality 1 ] .
+
+ravel:detectionType a owl:DatatypeProperty ;
+    rdfs:label "detectionType" ;
+    rdfs:comment "What a reader detected, as a stable slug ('emojikey/harvest'). Carried on the oa:Annotation and on the Claim node." ;
+    rdfs:range xsd:string .
+
+ravel:TextOriginValue a rdfs:Datatype ;
+    owl:oneOf ("authored" "tool_result") .
+
+ravel:textOrigin a owl:DatatypeProperty ;
+    rdfs:label "textOrigin" ;
+    rdfs:comment "Where the matched text came from: 'authored' (live emission by the speaker) or 'tool_result' (quoted inside pasted tool output). The lossless-emit provenance tag — queries filter, ingest never drops." ;
+    rdfs:range ravel:TextOriginValue .
+
+ravel:readerName a owl:DatatypeProperty ;
+    rdfs:label "readerName" ;
+    rdfs:comment "The reader's name, on its prov:SoftwareAgent node ('emojikey')." ;
+    rdfs:range xsd:string .
+
+ravel:detectorName a owl:DatatypeProperty ;
+    rdfs:label "detectorName" ;
+    rdfs:comment "The reader that produced a Claim, denormalized onto the Claim node so belief-layer queries need no join." ;
+    rdfs:range xsd:string .
+
+ravel:atTurn a owl:ObjectProperty ;
+    rdfs:label "atTurn" ;
+    rdfs:comment "Anchors an annotation target to the exact Turn node (address-by-identity, alongside the oa: character-span selector)." ;
+    rdfs:range ravel:Turn .
+
+ravel:exhibits a owl:DatatypeProperty ;
+    rdfs:label "exhibits" ;
+    rdfs:comment "The world-claim predicate: <<( turn ravel:exhibits 'detection-slug' )>>. Appears ONLY inside unasserted RDF 1.2 triple terms (via rdf:reifies) — asserting it directly is a modeling error; the belief layer exists so the graph never asserts what a reader merely claims." ;
+    rdfs:range xsd:string .
+
+ravel:ReaderGraph a owl:Class ;
+    rdfs:subClassOf ravel:NamedGraph ;
+    rdfs:label "ReaderGraph" ;
+    rdfs:comment "A named graph holding one reader's findings for one conversation, apart from the transcript. Replaced whole when the reader runs again; reading the transcript in again does not clear it. Not part of the store's default query view: ask for it by name." .
+
+ravel:readerVersion a owl:DatatypeProperty ;
+    rdfs:label "readerVersion" ;
+    rdfs:comment "The version of the reader's method that produced a ReaderGraph's findings. Changes when the same conversation would be read differently." ;
+    rdfs:domain ravel:ReaderGraph ;
+    rdfs:range xsd:string .
+
+ravel:readerBackend a owl:DatatypeProperty ;
+    rdfs:label "readerBackend" ;
+    rdfs:comment "Which of a reader's interchangeable parts produced a ReaderGraph's findings ('pattern', 'gliner'). An open string, so a new part needs no new term." ;
+    rdfs:domain ravel:ReaderGraph ;
+    rdfs:range xsd:string .
+
+ravel:computedThrough a owl:ObjectProperty ;
+    rdfs:label "computedThrough" ;
+    rdfs:comment "The last turn a ReaderGraph's findings cover. Turns after it have not been read yet." ;
+    rdfs:domain ravel:ReaderGraph ;
+    rdfs:range ravel:Turn .
+
+ravel:Entity a owl:Class ;
+    rdfs:subClassOf subtexture:Thing ;
+    rdfs:label "Entity" ;
+    rdfs:comment "One thing a reader recognises across the turns it reads, under that reader's own canonical form. Scoped to one reader and one soul; it carries no type, because a reader may type two mentions of one thing differently." .
+
+ravel:entityId a owl:DatatypeProperty ;
+    rdfs:label "entityId" ;
+    rdfs:comment "The reader's canonical form for this entity. Unique within one reader in one soul." ;
+    rdfs:domain ravel:Entity ;
+    rdfs:range xsd:string .
+
+ravel:mentions a owl:ObjectProperty ;
+    rdfs:label "mentions" ;
+    rdfs:comment "From an oa:Annotation over a span of a turn to the Entity that span names." ;
+    rdfs:range ravel:Entity .
+
+ravel:RelationClaim a owl:Class ;
+    rdfs:subClassOf subtexture:Thing ;
+    rdfs:label "RelationClaim" ;
+    rdfs:comment "A reader's claim that one Entity relates to another, as said in one turn. It reifies <<( subject-entity predicate object-entity )>>, a triple term that is never asserted; the predicate is an IRI in the reader's own namespace and is not declared here. prov:wasDerivedFrom links it to the two mentions it was read from." .
+
+ravel:PolarityValue a rdfs:Datatype ;
+    owl:oneOf ("assert" "retract" "question") .
+
+ravel:polarity a owl:DatatypeProperty ;
+    rdfs:label "polarity" ;
+    rdfs:comment "How the turn states the relation: 'assert' (says it holds), 'retract' (withdraws an earlier assertion) or 'question' (asks whether it holds)." ;
+    rdfs:domain ravel:RelationClaim ;
+    rdfs:range ravel:PolarityValue .
+
+ravel:supersedes a owl:ObjectProperty ;
+    rdfs:label "supersedes" ;
+    rdfs:comment "From a RelationClaim with polarity 'retract' to the earlier RelationClaim it withdraws. Every retraction has one; no other claim has any." ;
+    rdfs:domain ravel:RelationClaim ;
+    rdfs:range ravel:RelationClaim .
+
+ravel:Memory a owl:Class ;
+    rdfs:subClassOf subtexture:Thing ;
+    rdfs:label "Memory" ;
+    rdfs:comment "One line of a soul's OptMem memory: a note (level 0), or the merge of an aligned block of 2^k notes (level k), linked to its two halves." .
+
+ravel:memoryId a owl:DatatypeProperty ;
+    rdfs:label "memoryId" ;
+    rdfs:comment "Unique identifier for this memory: 'm' plus a content hash for a note, OptMem's block id 'lo-hi' (inclusive positions, e.g. '16-31') for a block. Unique within the class." ;
+    rdfs:domain ravel:Memory ;
+    rdfs:range xsd:string .
+
+ravel:memoryText a owl:DatatypeProperty ;
+    rdfs:label "memoryText" ;
+    rdfs:comment "The memory's one line of text, at most 280 bytes (OptMem's ENTRY_CHARS)." ;
+    rdfs:domain ravel:Memory ;
+    rdfs:range xsd:string .
+
+ravel:memoryLevel a owl:DatatypeProperty ;
+    rdfs:label "memoryLevel" ;
+    rdfs:comment "0 for a note; k for the merge of a block of 2^k notes." ;
+    rdfs:domain ravel:Memory ;
+    rdfs:range xsd:integer .
+
+ravel:logStart a owl:DatatypeProperty ;
+    rdfs:label "logStart" ;
+    rdfs:comment "Position in the soul's OptMem log of the first note under this memory (its own position, for a note)." ;
+    rdfs:domain ravel:Memory ;
+    rdfs:range xsd:integer .
+
+ravel:logEnd a owl:DatatypeProperty ;
+    rdfs:label "logEnd" ;
+    rdfs:comment "Position in the soul's OptMem log of the last note under this memory, inclusive (its own position, for a note)." ;
+    rdfs:domain ravel:Memory ;
+    rdfs:range xsd:integer .
+
+ravel:windowStart a owl:DatatypeProperty ;
+    rdfs:label "windowStart" ;
+    rdfs:comment "Time of the first note under this memory: a note's earliest source turn." ;
+    rdfs:domain ravel:Memory ;
+    rdfs:range xsd:dateTime .
+
+ravel:windowEnd a owl:DatatypeProperty ;
+    rdfs:label "windowEnd" ;
+    rdfs:comment "Time of the last note under this memory (equal to windowStart for a note)." ;
+    rdfs:domain ravel:Memory ;
+    rdfs:range xsd:dateTime .
+
+ravel:memoryModel a owl:DatatypeProperty ;
+    rdfs:label "memoryModel" ;
+    rdfs:comment "The model id that wrote this line (e.g. 'claude-haiku-5-5')." ;
+    rdfs:domain ravel:Memory ;
+    rdfs:range xsd:string .

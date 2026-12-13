@@ -1,0 +1,44 @@
+[package]
+name = "syrinx"
+version = "0.31.0"
+edition = "2021"
+description = "Syrinx — one address for the subtexture stack. Read-only. Asks gitlexd, pand and raveld about one squaddie and returns the answers, each labelled with the store it came from. Keeps no data."
+license = "Apache-2.0"
+repository = "https://github.com/subtexture-org/syrinx"
+
+# Syrinx depends on NO engine's code. It reaches git-lex, Pan and ravel only
+# through their daemons' HTTP surfaces. Do not add a path dependency on one.
+[dependencies]
+# The code every engine of the stack shares for preparing a query. Each store
+# rewrites what it is sent against its own ontology; Syrinx rewrites only the
+# part of a query it answers itself, the stores' graph descriptions.
+calamus = { git = "https://github.com/subtexture-org/calamus", tag = "v0.2.0", features = ["sep-0006", "turtle"] }
+anyhow = "1"
+axum = "0.8"
+# Checking who is asking: the stack's shared library for a squaddie's signed
+# token and a service's grant. See src/access.rs.
+tessera = { git = "https://github.com/subtexture-org/tessera", tag = "v0.2.0" }
+# The settings files are TOML, as everywhere in the stack. See src/config.rs.
+toml = "0.8"
+chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
+clap = { version = "4", features = ["derive", "env"] }
+oxiri = "0.2"
+oxrdf = { version = "0.3", features = ["rdf-12"] }
+futures-util = "0.3"
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["raw_value"] }
+# The SPARQL parser, evaluator and results reader that oxigraph is built from.
+# Used to evaluate SERVICE queries over an empty dataset. This is a SPARQL
+# library, not an engine: the rule above still holds.
+sparesults = { version = "0.3", features = ["sparql-12"] }
+# sep-0002 is date and duration arithmetic (dateTime - duration). oxigraph
+# turns it on in the engines, so a query behaves the same here as there.
+# sep-0006 is LATERAL: run the next part once per row found so far. It is
+# what lets a SERVICE address come from a variable (see src/federate.rs).
+sparopt = { version = "0.3", features = ["sparql-12", "sep-0002", "sep-0006"] }
+spareval = { version = "0.2", features = ["sparql-12", "sep-0002", "sep-0006"] }
+spargebra = { version = "0.4", features = ["sparql-12", "sep-0002", "sep-0006"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal", "net", "sync"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }

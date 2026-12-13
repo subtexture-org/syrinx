@@ -1,0 +1,303 @@
+@prefix git-lex: <https://subtexture.org/ontology/git-lex/> .
+@prefix git2:    <https://subtexture.org/ontology/git-lex/git2/> .
+@prefix rdf:     <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix owl:     <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs:    <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd:        <http://www.w3.org/2001/XMLSchema#> .
+@prefix sd:         <http://www.w3.org/ns/sparql-service-description#> .
+@prefix subtexture: <https://subtexture.org/ontology/subtexture/> .
+
+git-lex: a owl:Ontology ;
+    rdfs:label "git-lex Core Ontology" ;
+    rdfs:comment "The vocabulary git-lex authors about the markdown documents it tracks." ;
+    owl:versionInfo "0.26.0" .
+
+git-lex:File a owl:Class ;
+    rdfs:label "File" ;
+    rdfs:comment "A file at a repo-relative path, through time. Its id IS the path, so a File node is an address, not a lifetime: content changes, deletions, and later unrelated files at the same path are all states of the address, recorded in history. IRI: git-lex/File/<path>. File-plane facts live here: prose links (wikilinks follow paths, by the path law) and free-form fm: frontmatter keys. Facts about the Thing a file expresses live on the Thing node instead (see fileId). Superseded git-lex:Document at the re-anchor release (Document retired with the train)." .
+
+git-lex:fileId a owl:ObjectProperty ;
+    rdfs:label "fileId" ;
+    rdfs:comment "DERIVED, never authored: the File currently expressing this Thing, stamped by git-lex at save from the file's position, re-derived on move. Emitted as an IRI edge to the File node (git-lex/File/<path>) so Thing-to-File-to-links joins need no string surgery — the same house pattern as every ...Id reference: the NAME describes the id the value derives from (a File's id is its path), the GRAPH object is the resolved node. This is the one connection between the planes; 'where has this Thing lived' is its temporal history. Domain open: any Thing carries it." ;
+    rdfs:range git-lex:File ;
+    rdfs:domain git-lex:Thing .
+
+git-lex:Thing a owl:Class ;
+    rdfs:subClassOf subtexture:Thing ;
+    rdfs:label "Thing" ;
+    rdfs:comment "An entity backed by a git-lex document, with its own identity and lifetime independent of the file path (`git-lex:File` is the address; `git-lex:Thing` is the lifetime). Sits under `subtexture:Thing`, bridging the nine universal properties via `owl:equivalentProperty` and adding document-carrier fields (`fileId`, `kitManaged`)." .
+
+git-lex:id a owl:ObjectProperty ;
+    owl:equivalentProperty subtexture:id ;
+    rdfs:label "id" ;
+    rdfs:comment "AUTHORED — which Thing this document IS, written <namespace/Class/identifier>. Without it these facts bind to the file path and die on rename." ;
+    rdfs:domain git-lex:Thing ;
+    rdfs:range subtexture:Thing .
+
+git-lex:title a owl:DatatypeProperty ;
+    owl:equivalentProperty subtexture:title ;
+    rdfs:label "title" ;
+    rdfs:comment "One short name for this Thing — what a listing or a search result shows. Single-valued." ;
+    rdfs:domain git-lex:Thing ;
+    rdfs:range xsd:string .
+
+git-lex:abstract a owl:DatatypeProperty ;
+    owl:equivalentProperty subtexture:abstract ;
+    rdfs:label "abstract" ;
+    rdfs:comment "GENERATED — what an agent made of this document. Automation may overwrite it; do not depend on it being current. For a value software reads, use description." ;
+    rdfs:domain git-lex:Thing ;
+    rdfs:range xsd:string .
+
+git-lex:description a owl:DatatypeProperty ;
+    owl:equivalentProperty subtexture:description ;
+    rdfs:label "description" ;
+    rdfs:comment "CURATED — a short deliberate summary software may read, so what you write here matters. Exact use varies by class. Single-valued." ;
+    rdfs:domain git-lex:Thing ;
+    rdfs:range xsd:string .
+
+git-lex:createdDate a owl:DatatypeProperty ;
+    owl:equivalentProperty subtexture:createdDate ;
+    rdfs:label "createdDate" ;
+    rdfs:comment "DERIVED at sync into NamedGraph/now from git commit history — when this document was first committed; never authored in frontmatter." ;
+    rdfs:domain git-lex:Thing ;
+    rdfs:range xsd:dateTime .
+
+git-lex:updatedDate a owl:DatatypeProperty ;
+    owl:equivalentProperty subtexture:updatedDate ;
+    rdfs:label "updatedDate" ;
+    rdfs:comment "DERIVED at sync into NamedGraph/now from git commit history — when this document last changed (mechanical commits skipped); never authored in frontmatter." ;
+    rdfs:domain git-lex:Thing ;
+    rdfs:range xsd:dateTime .
+
+git-lex:author a owl:DatatypeProperty ;
+    owl:equivalentProperty subtexture:author ;
+    rdfs:label "author" ;
+    rdfs:comment "Who authored this: '{username}-on-{model}' when model is known, or bare '{username}' (humans or unknown model); multi-valued — do not repeat the key." ;
+    rdfs:domain git-lex:Thing ;
+    rdfs:range xsd:string .
+
+git-lex:kitManaged a owl:DatatypeProperty ;
+    rdfs:label "kitManaged" ;
+    rdfs:comment "True only in a file a KIT ships. git-lex may overwrite or delete it without asking — never add this to a document you wrote." ;
+    rdfs:domain git-lex:Thing ;
+    rdfs:range xsd:boolean .
+
+git-lex:Note a owl:Class ;
+    rdfs:subClassOf git-lex:Thing ;
+    git-lex:foldered true ;
+    rdfs:label "Note" ;
+    rdfs:comment "The universal structured note: a scratchpad, capture, or thinking document with title, description, cues, tags, and links. Kit-specific notes (soul:Note, copia:Note, squad:Note) subclass this." .
+
+git-lex:Skill a owl:Class ;
+    rdfs:subClassOf git-lex:Thing ;
+    git-lex:foldered true ;
+    git-lex:authoringGuidance "State when to activate this skill and what inputs or steps it runs; reference companion scripts/ or references/ paths when used." ;
+    rdfs:label "Skill" ;
+    rdfs:comment "An executable skill definition with instructions, scripts, or resources projected into agent substrate harnesses. Kit-specific skills (soul:Skill, copia:Skill) subclass this." .
+
+git-lex:SkillInvocabilityValue a rdfs:Datatype ;
+    owl:oneOf ( "user" "agent" "both" ) .
+
+git-lex:invocability a owl:DatatypeProperty ;
+    rdfs:label "invocability" ;
+    rdfs:comment "One of: user, agent, both. Who can invoke this skill ('user' slash command only, 'agent' auto-triggered only, or 'both', the default)." ;
+    rdfs:domain git-lex:Skill ;
+    rdfs:range git-lex:SkillInvocabilityValue .
+
+git-lex:allowedTools a owl:DatatypeProperty ;
+    rdfs:label "allowedTools" ;
+    rdfs:comment "Space-separated tool names this skill may run without confirmation (e.g. 'Read Glob Grep Bash'); single string, not a YAML list." ;
+    rdfs:domain git-lex:Skill ;
+    rdfs:range xsd:string .
+
+git-lex:argumentHint a owl:DatatypeProperty ;
+    rdfs:label "argumentHint" ;
+    rdfs:comment "Short usage hint shown beside the slash command during autocomplete (e.g. '[read|write|status]')." ;
+    rdfs:domain git-lex:Skill ;
+    rdfs:range xsd:string .
+
+git-lex:Query a owl:Class ;
+    rdfs:subClassOf subtexture:Query , git-lex:Thing ;
+    git-lex:foldered true ;
+    git-lex:authoringGuidance "Set service to the service that runs the query (git-lex, pan, ravel, horae, punctum, or syrinx for federated SERVICE queries); put the executable SPARQL 1.1 read query in the first fenced ```sparql code block in the body; declare each parameter in parameter as name[:kind][=default] and use it in the query as ?name." ;
+    rdfs:label "Query" ;
+    rdfs:comment "A saved read-only SPARQL 1.1 query document (single-store or Syrinx SERVICE federated). Kit-specific queries (soul:Query, copia:Query) subclass this." .
+
+git-lex:sparql a owl:DatatypeProperty ;
+    owl:equivalentProperty subtexture:sparql ;
+    rdfs:label "sparql" ;
+    rdfs:comment "DERIVED from the first fenced code block in the body at save — write the query in the body fence, do not hand-edit here." ;
+    rdfs:domain git-lex:Query ;
+    rdfs:range xsd:string .
+
+git-lex:service a owl:DatatypeProperty ;
+    owl:equivalentProperty subtexture:service ;
+    rdfs:label "service" ;
+    rdfs:comment "Required. Which service runs this query: git-lex, pan, ravel, horae, punctum, or syrinx (cross-store federated query with SERVICE blocks)." ;
+    rdfs:domain git-lex:Query ;
+    rdfs:range xsd:string .
+
+git-lex:parameter a owl:DatatypeProperty ;
+    owl:equivalentProperty subtexture:parameter ;
+    rdfs:label "parameter" ;
+    rdfs:comment "One query parameter as name[:kind][=default] (kinds: string, integer, decimal, boolean, date, dateTime, iri); list one per item." ;
+    rdfs:domain git-lex:Query ;
+    rdfs:range xsd:string .
+
+git-lex:cue a owl:DatatypeProperty ;
+    owl:equivalentProperty subtexture:cue ;
+    rdfs:label "cue" ;
+    rdfs:comment "WHEN to reach for this Thing — name a moment you will be IN, not a topic; a good cue has a verb in it. Multi-valued — one YAML list item each; do not repeat the key." ;
+    rdfs:domain git-lex:Thing ;
+    rdfs:range xsd:string .
+
+git-lex:relatedToId a owl:ObjectProperty ;
+    owl:equivalentProperty subtexture:relatedToId ;
+    rdfs:label "relatedToId" ;
+    rdfs:comment "Another Thing this one relates to, any class in any kit, written <namespace/Class/identifier>. Multi-valued — one YAML list item per target; do not repeat the key." ;
+    rdfs:domain git-lex:Thing ;
+    rdfs:range subtexture:Thing .
+
+git-lex:Thing rdfs:subClassOf
+    [ a owl:Restriction ; owl:onProperty git-lex:id          ; owl:cardinality 1 ] ,
+    [ a owl:Restriction ; owl:onProperty git-lex:title       ; owl:maxCardinality 1 ] ,
+    [ a owl:Restriction ; owl:onProperty git-lex:abstract    ; owl:maxCardinality 1 ] ,
+    [ a owl:Restriction ; owl:onProperty git-lex:description ; owl:maxCardinality 1 ] ,
+    [ a owl:Restriction ; owl:onProperty git-lex:createdDate ; owl:maxCardinality 1 ] ,
+    [ a owl:Restriction ; owl:onProperty git-lex:updatedDate ; owl:maxCardinality 1 ] ,
+    [ a owl:Restriction ; owl:onProperty git-lex:kitManaged  ; owl:maxCardinality 1 ] .
+
+git-lex:Skill rdfs:subClassOf
+    [ a owl:Restriction ; owl:onProperty git-lex:invocability ; owl:maxCardinality 1 ] ,
+    [ a owl:Restriction ; owl:onProperty git-lex:allowedTools ; owl:maxCardinality 1 ] ,
+    [ a owl:Restriction ; owl:onProperty git-lex:argumentHint ; owl:maxCardinality 1 ] .
+
+git-lex:Query rdfs:subClassOf
+    [ a owl:Restriction ; owl:onProperty git-lex:sparql ; owl:maxCardinality 1 ] ,
+    [ a owl:Restriction ; owl:onProperty git-lex:service ; owl:cardinality 1 ] .
+
+git-lex:foldered a owl:AnnotationProperty ;
+    rdfs:label "foldered" ;
+    rdfs:domain owl:Class ;
+    rdfs:range xsd:boolean ;
+    rdfs:comment "True when init should scaffold a folder for this class and its documents are authored as files. A class without it is graph-only — real in the ontology, but with no folder and nothing to create." .
+
+git-lex:authoringGuidance a owl:AnnotationProperty ;
+    rdfs:label "authoringGuidance" ;
+    rdfs:domain owl:Class ;
+    rdfs:range xsd:string ;
+    rdfs:comment "Guidance for whoever writes a document of this class — what belongs in the body. Delivered by `git lex create` and written into the class's __<Class>.md template; it does not land in the document itself. NEVER enforced: gates no save, raises no warning, absent from verify." .
+
+git-lex:NamedGraph a owl:Class ;
+    rdfs:subClassOf subtexture:NamedGraph ;
+    rdfs:subClassOf sd:NamedGraph ;
+    rdfs:label "NamedGraph" ;
+    rdfs:comment "A named graph git-lex maintains in a repo's Oxigraph store (`https://subtexture.org/{squad}/{user}/git-lex/NamedGraph/{id}`). Described in the store's unnamed graph using the graph's own IRI as the subject (no sd:name indirection)." .
+
+git-lex:OntologyGraph a owl:Class ;
+    rdfs:subClassOf git-lex:NamedGraph , subtexture:OntologyGraph ;
+    rdfs:label "OntologyGraph" ;
+    rdfs:comment "The named graph holding the repository's merged kit ontologies (`NamedGraph/repo-ontology`); query rewriters read it as written." .
+
+git-lex:CurrentGraph a owl:Class ;
+    rdfs:subClassOf git-lex:NamedGraph , subtexture:DefaultGraph ;
+    rdfs:label "CurrentGraph" ;
+    rdfs:comment "The named graph holding the repository's current live statements (`NamedGraph/now`), included in the store's default query view." .
+
+git-lex:LexHistoryGraph a owl:Class ;
+    rdfs:subClassOf git-lex:NamedGraph ;
+    rdfs:label "LexHistoryGraph" ;
+    rdfs:comment "The repository's statement history named graph — base facts alongside the SpoEvents that record their lifecycle (`NamedGraph/now` is the current view derived from it). Event ordering within the graph follows git2:ordinalDerived." .
+
+git-lex:owner a owl:ObjectProperty ;
+    owl:equivalentProperty subtexture:owner ;
+    rdfs:label "owner" ;
+    rdfs:comment "The Soul or entity that owns this named graph; maintained by git-lex in the unnamed graph." ;
+    rdfs:domain git-lex:NamedGraph ;
+    rdfs:range subtexture:Thing .
+
+git-lex:visibility a owl:DatatypeProperty ;
+    owl:equivalentProperty subtexture:visibility ;
+    rdfs:label "visibility" ;
+    rdfs:comment "Access policy for this named graph: 'private' (default when omitted), 'shared', or 'public'." ;
+    rdfs:domain git-lex:NamedGraph ;
+    rdfs:range subtexture:VisibilityValue .
+
+git-lex:readableBy a owl:ObjectProperty ;
+    owl:equivalentProperty subtexture:readableBy ;
+    rdfs:label "readableBy" ;
+    rdfs:comment "A Soul or squad Thing permitted to read this named graph when visibility is 'shared'; multi-valued." ;
+    rdfs:domain git-lex:NamedGraph ;
+    rdfs:range subtexture:Thing .
+
+git-lex:NamedGraph rdfs:subClassOf
+    [ a owl:Restriction ; owl:onProperty git-lex:owner      ; owl:maxCardinality 1 ] ,
+    [ a owl:Restriction ; owl:onProperty git-lex:visibility ; owl:maxCardinality 1 ] .
+
+git-lex:name a owl:DatatypeProperty ;
+    rdfs:label "name" ;
+    rdfs:range xsd:string ;
+    rdfs:comment "Human-readable name. Used on tracked documents, and on the repo node (repo.yml `name:`)." .
+
+git-lex:Repo a owl:Class ;
+    rdfs:subClassOf git2:Repository ;
+    rdfs:label "Repo" ;
+    rdfs:comment "A git repository under git-lex management: a git2:Repository that additionally carries .lex/repo.yml — its kit, genesis identity, and the repo facts git-lex itself maintains." .
+
+git-lex:genesisSha a owl:DatatypeProperty ;
+    rdfs:domain git-lex:Repo ;
+    rdfs:range xsd:string ;
+    rdfs:label "genesisSha" ;
+    rdfs:comment "The full 40-character SHA of the repository's first (genesis) commit — the repo's stable identity across renames and remotes, and the derivation of its node IRI. Computed from git; git2 has no genesis concept, so the concept is git-lex's." .
+
+git-lex:kit a owl:DatatypeProperty ;
+    rdfs:domain git-lex:Repo ;
+    rdfs:range xsd:string ;
+    rdfs:label "kit" ;
+    rdfs:comment "The base kit installed in this repo (repo.yml `kit:`), e.g. repolex-ai/git-lex-kit-soul." .
+
+git-lex:created a owl:DatatypeProperty ;
+    rdfs:domain git-lex:Repo ;
+    rdfs:range xsd:date ;
+    rdfs:label "created" ;
+    rdfs:comment "When the repo was initialized by git-lex (repo.yml `created:`)." .
+
+git-lex:agentName a owl:DatatypeProperty ;
+    rdfs:domain git-lex:Repo ;
+    rdfs:range xsd:string ;
+    rdfs:label "agentName" ;
+    rdfs:comment "The agent this repo belongs to (repo.yml `agent_name:`)." .
+
+git-lex:agentEmail a owl:DatatypeProperty ;
+    rdfs:domain git-lex:Repo ;
+    rdfs:range xsd:string ;
+    rdfs:label "agentEmail" ;
+    rdfs:comment "The agent's email (repo.yml `agent_email:`)." .
+
+git-lex:version a owl:DatatypeProperty ;
+    rdfs:domain git-lex:Repo ;
+    rdfs:range xsd:string ;
+    rdfs:label "version" ;
+    rdfs:comment "The repo config version (repo.yml `version:`)." .
+
+git-lex:optionalKit a owl:DatatypeProperty ;
+    rdfs:domain git-lex:Repo ;
+    rdfs:range xsd:string ;
+    rdfs:label "optionalKit" ;
+    rdfs:comment "An optional kit installed in this repo (repo.yml `optional_kits:`). Multi-valued — one triple per kit." .
+
+git-lex:SpoEvent a owl:Class ;
+    rdfs:label "SpoEvent" ;
+    rdfs:comment "One temporal event in a statement's lifecycle: the statement (identified by the rdf:reifies triple term) entered the graph (assertedIn) or left it (retractedIn) in a specific commit. The assert and any later retract of the same statement are separate events; latest-event-wins gives current state. Instances live in the one graph, alongside the base facts they chronicle. The store maintains no separate 'now' graph: within the store, 'now' is a VIEW — a query, or a materialized graph, of the latest assertions that have not been retracted — derived from this one graph. (git-lex's direct query path — an ephemeral passthrough of git's current info, never stored — is a separate concern, outside this model.) Multivalued frontmatter is a SET of independent facts — each value is its own statement with its own independent lifecycle, diffed as resolved sets per commit; order and duplicates are not represented. Per-statement retraction is what makes multivalue work: a removed value has no superseding assertion, only its retraction event." .
+
+git-lex:assertedIn a owl:ObjectProperty ;
+    rdfs:domain git-lex:SpoEvent ;
+    rdfs:range git2:Commit ;
+    rdfs:label "asserted in" ;
+    rdfs:comment "The commit in which this statement entered the graph." .
+
+git-lex:retractedIn a owl:ObjectProperty ;
+    rdfs:domain git-lex:SpoEvent ;
+    rdfs:range git2:Commit ;
+    rdfs:label "retracted in" ;
+    rdfs:comment "The commit in which this statement left the graph. Nothing is deleted (events are append-only); this event records that the statement is no longer asserted as of this commit." .
