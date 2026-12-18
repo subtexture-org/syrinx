@@ -41,6 +41,7 @@ use oxrdf::Term;
 use spargebra::term::{GroundTerm, NamedNodePattern};
 use std::collections::{HashMap, HashSet};
 use std::fmt;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
@@ -91,6 +92,9 @@ struct Handler {
     rt: tokio::runtime::Handle,
     cache: Mutex<HashMap<(String, Engine, String), Result<Rows, String>>>,
     calls: Arc<Mutex<Vec<Call>>>,
+    /// Set when a store block was refused to this caller, so the reply can
+    /// carry 401 or 403 instead of a gateway error.
+    denied: Arc<AtomicBool>,
 }
 
 impl DefaultServiceHandler for Handler {
@@ -166,6 +170,9 @@ impl Handler {
         let started = Instant::now();
         let answer = ask(&self.engines, &self.dir, &self.caller, squaddie, engine, &text).await;
         let ms = started.elapsed().as_millis();
+        if answer.status == "denied" {
+            self.denied.store(true, Ordering::Relaxed);
+        }
         let outcome: Result<Rows, String> = match (&answer.result, answer.status) {
             (Some(r), "ok") => parse(r).map_err(|e| format!("{} answered in a shape that is not SPARQL results: {e}", engine.daemon())),
             _ => Err(format!(
@@ -440,8 +447,9 @@ pub(crate) fn parse(reply: &Reply) -> Result<Rows, String> {
 pub enum Outcome {
     /// The query text is not a SPARQL query.
     BadQuery(String),
-    /// The query ran; `result` is null when evaluation failed and `error` says why.
-    Ran { result: Option<Reply>, error: Option<String>, sources: Vec<Value> },
+    /// The query ran; `result` is null when evaluation failed and `error` says
+    /// why. `denied` is true when the failure was a store refused to the caller.
+    Ran { result: Option<Reply>, error: Option<String>, sources: Vec<Value>, denied: bool },
 }
 
 /// Evaluate one federated query for one squaddie. Blocking: call it from
@@ -487,7 +495,8 @@ pub fn run(engines: Arc<Engines>, dir: Arc<Directory>, squaddie: Squaddie, calle
     }
     let graphs = engines.graphs.snapshot();
     let calls = Arc::new(Mutex::new(Vec::new()));
-    let handler = Handler { engines, dir, squaddie, caller, rt, cache: Mutex::new(HashMap::new()), calls: Arc::clone(&calls) };
+    let denied = Arc::new(AtomicBool::new(false));
+    let handler = Handler { engines, dir, squaddie, caller, rt, cache: Mutex::new(HashMap::new()), calls: Arc::clone(&calls), denied: Arc::clone(&denied) };
     match &mut parsed {
         Query::Select { pattern, base_iri, .. } | Query::Construct { pattern, base_iri, .. } | Query::Describe { pattern, base_iri, .. } | Query::Ask { pattern, base_iri, .. } => {
             let base = base_iri.clone();
@@ -514,8 +523,8 @@ pub fn run(engines: Arc<Engines>, dir: Arc<Directory>, squaddie: Squaddie, calle
         })
         .collect();
     match evaluated {
-        Ok(result) => Outcome::Ran { result: Some(result), error: None, sources },
-        Err(e) => Outcome::Ran { result: None, error: Some(e), sources },
+        Ok(result) => Outcome::Ran { result: Some(result), error: None, sources, denied: false },
+        Err(e) => Outcome::Ran { result: None, error: Some(e), sources, denied: denied.load(Ordering::Relaxed) },
     }
 }
 

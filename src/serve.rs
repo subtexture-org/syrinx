@@ -461,13 +461,20 @@ async fn run_federated(engines: &Shared, caller: &Caller, dir: Arc<Directory>, s
     match ran {
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, Joined::Failed { error: format!("the query stopped unexpectedly: {e}") }),
         Ok(federate::Outcome::BadQuery(why)) => (StatusCode::BAD_REQUEST, Joined::Failed { error: format!("not a SPARQL query: {why}") }),
-        Ok(federate::Outcome::Ran { result, error, sources }) => {
+        Ok(federate::Outcome::Ran { result, error, sources, denied }) => {
             // A count over nothing still returns one row (0), so this is
             // said whenever no store was asked, not only on an empty answer.
             let note = (sources.is_empty() && error.is_none()).then_some(
                 "this query asked no store. Outside a SERVICE block Syrinx answers only from what it holds itself: each store's description of its named graphs (GRAPH ?store { ... }), never the stores' contents. To read a store, put that part of the query inside a SERVICE block: SERVICE <https://subtexture.org/ontology/git-lex/>, <https://subtexture.org/ontology/pan/>, <https://subtexture.org/ontology/ravel/>, <https://subtexture.org/ontology/horae/> or <https://subtexture.org/ontology/punctum/> for the squaddie in the path. Or send the query as it is to POST /{app}/{squad}/{name}/sparql",
             );
-            let status = if error.is_some() { StatusCode::BAD_GATEWAY } else { StatusCode::OK };
+            // A refused store block is answered like the single-store route:
+            // 401 with no caller, 403 for a caller who may not read it.
+            let status = match (error.is_some(), denied) {
+                (false, _) => StatusCode::OK,
+                (true, true) if caller.json().is_null() => StatusCode::UNAUTHORIZED,
+                (true, true) => StatusCode::FORBIDDEN,
+                (true, false) => StatusCode::BAD_GATEWAY,
+            };
             (
                 status,
                 Joined::Ran(Ran {
