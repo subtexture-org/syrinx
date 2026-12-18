@@ -18,6 +18,8 @@ const SAMPLES: usize = 512;
 struct Bucket {
     /// Which five minutes this holds: seconds since 1970, divided by 300.
     slot: u64,
+    /// Requests that succeeded. Failed ones count only in `failed`, so the
+    /// two never overlap, as in the rest of the stack's `last2h` blocks.
     processed: u64,
     failed: u64,
     total_ms: f64,
@@ -54,10 +56,13 @@ impl Recent {
         if b.samples.len() < SAMPLES {
             b.samples.push(ms);
         } else {
-            b.samples[(b.processed as usize) % SAMPLES] = ms;
+            b.samples[((b.processed + b.failed) as usize) % SAMPLES] = ms;
         }
-        b.processed += 1;
-        b.failed += failed as u64;
+        if failed {
+            b.failed += 1;
+        } else {
+            b.processed += 1;
+        }
         b.total_ms += ms;
         b.max_ms = b.max_ms.max(ms);
         *b.kinds.entry(kind).or_default() += 1;
@@ -93,14 +98,17 @@ impl Recent {
                 }
             }
         }
-        let all: u64 = processed.iter().sum();
+        let ok: u64 = processed.iter().sum();
+        let bad: u64 = failed.iter().sum();
+        // Every request was timed, failed or not, so the mean is over both.
+        let all = ok + bad;
         samples.sort_by(|a, b| a.total_cmp(b));
         let p95 = samples.get((samples.len() * 95 / 100).min(samples.len().saturating_sub(1))).copied().unwrap_or(0.0);
         json!({
             "bucketSeconds": SECONDS,
             "bucketStartEpoch": oldest * SECONDS,
-            "processed": all,
-            "failed": failed.iter().sum::<u64>(),
+            "processed": ok,
+            "failed": bad,
             "meanMs": if all == 0 { 0.0 } else { round(total_ms / all as f64) },
             "p95Ms": round(p95),
             "maxMs": round(max_ms),
@@ -122,14 +130,15 @@ mod tests {
         r.note_at(start, "sparql", false, 10.0);
         r.note_at(start + 1, "pan", true, 30.0);
         let s = r.status_at(start + 23 * SECONDS);
-        assert_eq!(s["processed"], 2);
+        assert_eq!(s["processed"], 1);
         assert_eq!(s["failed"], 1);
         assert_eq!(s["meanMs"], 20.0);
         assert_eq!(s["maxMs"], 30.0);
         assert_eq!(s["byKind"]["pan"], 1);
         assert_eq!(s["bucketStartEpoch"], start);
         assert_eq!(s["processedBuckets"].as_array().unwrap().len(), 24);
-        assert_eq!(s["processedBuckets"][0], 2);
+        assert_eq!(s["processedBuckets"][0], 1);
+        assert_eq!(s["failedBuckets"][0], 1);
         // Five minutes later the first bucket is past two hours old.
         let later = r.status_at(start + 24 * SECONDS);
         assert_eq!(later["processed"], 0);
