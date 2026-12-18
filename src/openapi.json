@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Syrinx",
-    "version": "0.32.1",
+    "version": "0.32.2",
     "license": {
       "name": "Apache-2.0",
       "identifier": "Apache-2.0"
@@ -140,10 +140,12 @@
                           "description": "When the oldest bucket began, in seconds since 1970."
                         },
                         "processed": {
-                          "type": "integer"
+                          "type": "integer",
+                          "description": "Requests that succeeded. Failed requests are counted only in failed."
                         },
                         "failed": {
-                          "type": "integer"
+                          "type": "integer",
+                          "description": "Requests that failed."
                         },
                         "meanMs": {
                           "type": "number"
@@ -388,10 +390,12 @@
                           "description": "When the oldest bucket began, in seconds since 1970."
                         },
                         "processed": {
-                          "type": "integer"
+                          "type": "integer",
+                          "description": "Requests that succeeded. Failed requests are counted only in failed."
                         },
                         "failed": {
-                          "type": "integer"
+                          "type": "integer",
+                          "description": "Requests that failed."
                         },
                         "meanMs": {
                           "type": "number"
