@@ -630,7 +630,7 @@ mod tests {
         assert_eq!(engine_for("https://subtexture.org/ontology/ravel/"), Some(Engine::Ravel));
         assert_eq!(engine_for("https://subtexture.org/ontology/git-lex/"), Some(Engine::GitLex));
         assert_eq!(engine_for("https://subtexture.org/ontology/soul/"), None);
-        assert_eq!(engine_for("http://127.0.0.1:7401/query"), None);
+        assert_eq!(engine_for("http://127.0.0.1:7403/query"), None);
         assert_eq!(engine_for("https://subtexture.org/ontology/pan/x"), None);
         assert_eq!(engine_for("syrinx:pan"), None);
     }

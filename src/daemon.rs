@@ -204,8 +204,8 @@ mod tests {
             "engines": {"pan": {"up": true}, "ravel": {"up": false}},
         });
         assert_eq!(
-            summary(&h, Some(42), "http://127.0.0.1:7405"),
-            "syrinx running (pid 42) at http://127.0.0.1:7405: v1.2.3, auth permissive, 3 squaddies, 2 stores; pan up, ravel down"
+            summary(&h, Some(42), "http://127.0.0.1:7400"),
+            "syrinx running (pid 42) at http://127.0.0.1:7400: v1.2.3, auth permissive, 3 squaddies, 2 stores; pan up, ravel down"
         );
     }
 }
