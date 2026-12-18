@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 use tessera::paths::SubtexturePaths;
 
 /// The port Syrinx listens on when nothing says otherwise.
-pub const PORT: u16 = 7405;
+pub const PORT: u16 = 7400;
 
 /// Syrinx's own file. Every setting is optional.
 #[derive(Debug, Default, Deserialize)]
@@ -36,7 +36,7 @@ pub struct Own {
     pub identity_keys: Option<PathBuf>,
     /// A daemon's whole address, by app name, for one that is not on this
     /// machine or not on the port the shared table gives:
-    /// `[daemons]` then `pan = "http://127.0.0.1:7401"`.
+    /// `[daemons]` then `pan = "http://127.0.0.1:7403"`.
     pub daemons: BTreeMap<String, String>,
 }
 
@@ -102,11 +102,11 @@ impl Config {
             other => self.ports.get(other.name()),
         };
         let port = shared.copied().unwrap_or(match engine {
-            Engine::GitLex => 7880,
-            Engine::Pan => 7401,
-            Engine::Ravel => 7881,
-            Engine::Horae => 1220,
-            Engine::Punctum => 7406,
+            Engine::GitLex => 7401,
+            Engine::Pan => 7403,
+            Engine::Ravel => 7402,
+            Engine::Horae => 7405,
+            Engine::Punctum => 7404,
         });
         format!("http://127.0.0.1:{port}")
     }
@@ -166,16 +166,16 @@ mod tests {
     #[test]
     fn with_no_file_the_built_in_defaults_stand() {
         let c = files(None, None).unwrap();
-        assert_eq!(c.port(None), 7405);
-        assert_eq!(c.daemon(Engine::Pan, None), "http://127.0.0.1:7401");
-        assert_eq!(c.daemon(Engine::Horae, None), "http://127.0.0.1:1220");
+        assert_eq!(c.port(None), 7400);
+        assert_eq!(c.daemon(Engine::Pan, None), "http://127.0.0.1:7403");
+        assert_eq!(c.daemon(Engine::Horae, None), "http://127.0.0.1:7405");
         assert_eq!(c.status()["found"], false);
     }
 
     #[test]
     fn the_command_line_beats_the_own_file_which_beats_the_shared_ports() {
         let c = files(Some("port = 7500\n[daemons]\npan = \"http://10.0.0.2:7401\"\n"), Some("agents_root = \"/somewhere\"\n[ports]\nsyrinx = 7600\npan = 7700\nravel = 7800\n")).unwrap();
-        assert_eq!(c.port(Some(7400)), 7400);
+        assert_eq!(c.port(Some(7410)), 7410);
         assert_eq!(c.port(None), 7500);
         assert_eq!(c.daemon(Engine::Pan, Some("http://127.0.0.1:1")), "http://127.0.0.1:1");
         assert_eq!(c.daemon(Engine::Pan, None), "http://10.0.0.2:7401");

@@ -18,7 +18,7 @@ mod serve;
     name = "syrinx",
     version,
     about = "One address for the subtexture stack: asks gitlexd, pand, raveld, horaed and punctumd about one squaddie. Read-only.",
-    long_about = "One address for the subtexture stack: asks gitlexd, pand, raveld, horaed and punctumd about one squaddie. Read-only.\n\n`query '<id>'` runs a stored query: a Query document saved in your soul or delivered by a kit.\n`sparql \"<text>\"` runs SPARQL you type.\n\nA Pan image's file: GET http://127.0.0.1:7405/pan/media/<id>, by its bare id.\n`syrinx guide` shows how to query each store, and QUERYING PAN goes from an image id to its facts, its set and its file."
+    long_about = "One address for the subtexture stack: asks gitlexd, pand, raveld, horaed and punctumd about one squaddie. Read-only.\n\n`query '<id>'` runs a stored query: a Query document saved in your soul or delivered by a kit.\n`sparql \"<text>\"` runs SPARQL you type.\n\nA Pan image's file: GET http://127.0.0.1:7400/pan/media/<id>, by its bare id.\n`syrinx guide` shows how to query each store, and QUERYING PAN goes from an image id to its facts, its set and its file."
 )]
 struct Cli {
     #[command(subcommand)]
@@ -27,19 +27,19 @@ struct Cli {
 
 #[derive(Args, Clone)]
 struct Daemons {
-    /// Where gitlexd listens [default: http://127.0.0.1:7880]
+    /// Where gitlexd listens [default: http://127.0.0.1:7401]
     #[arg(long, env = "SYRINX_GITLEXD")]
     gitlexd: Option<String>,
-    /// Where pand listens [default: http://127.0.0.1:7401]
+    /// Where pand listens [default: http://127.0.0.1:7403]
     #[arg(long, env = "SYRINX_PAND")]
     pand: Option<String>,
-    /// Where raveld listens [default: http://127.0.0.1:7881]
+    /// Where raveld listens [default: http://127.0.0.1:7402]
     #[arg(long, env = "SYRINX_RAVELD")]
     raveld: Option<String>,
-    /// Where horaed listens [default: http://127.0.0.1:1220]
+    /// Where horaed listens [default: http://127.0.0.1:7405]
     #[arg(long, env = "SYRINX_HORAED")]
     horaed: Option<String>,
-    /// Where punctumd listens [default: http://127.0.0.1:7406]
+    /// Where punctumd listens [default: http://127.0.0.1:7404]
     #[arg(long, env = "SYRINX_PUNCTUMD")]
     punctumd: Option<String>,
     /// Seconds to wait for one daemon to answer one question [default: 30]
@@ -67,7 +67,7 @@ impl Daemons {
 enum Commands {
     /// Serve (foreground; ctrl-c to stop)
     Serve {
-        /// Port to listen on [default: 7405]
+        /// Port to listen on [default: 7400]
         #[arg(long, env = "SYRINX_PORT")]
         port: Option<u16>,
         /// Address to listen on [default: 127.0.0.1]
@@ -124,7 +124,7 @@ enum Commands {
         /// Print the rows as W3C SPARQL JSON results instead of tab-separated lines
         #[arg(long)]
         json: bool,
-        /// Where Syrinx listens [default: http://127.0.0.1:7405]
+        /// Where Syrinx listens [default: http://127.0.0.1:7400]
         #[arg(long, env = "SYRINX_URL")]
         syrinx: Option<String>,
         /// Seconds to wait for the answer
@@ -159,7 +159,7 @@ enum Commands {
         /// Print the rows as W3C SPARQL JSON results instead of tab-separated lines
         #[arg(long)]
         json: bool,
-        /// Where Syrinx listens [default: http://127.0.0.1:7405]
+        /// Where Syrinx listens [default: http://127.0.0.1:7400]
         #[arg(long, env = "SYRINX_URL")]
         syrinx: Option<String>,
         /// Seconds to wait for the answer

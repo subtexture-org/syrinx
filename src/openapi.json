@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Syrinx",
-    "version": "0.31.0",
+    "version": "0.32.0",
     "license": {
       "name": "Apache-2.0",
       "identifier": "Apache-2.0"
@@ -11,7 +11,7 @@
   },
   "servers": [
     {
-      "url": "http://127.0.0.1:7405"
+      "url": "http://127.0.0.1:7400"
     }
   ],
   "paths": {

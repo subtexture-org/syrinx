@@ -28,7 +28,7 @@ one port that answers questions about one squaddie across all four.
 
 ```bash
 cargo build --release
-./target/release/syrinx serve          # listens on 127.0.0.1:7405
+./target/release/syrinx serve          # listens on 127.0.0.1:7400
 ./target/release/syrinx squad          # print who the daemons hold, and exit
 ```
 
@@ -47,13 +47,13 @@ The process id is kept in `~/.local/state/subtexture/run/syrinx.pid`.
 
 | Flag | Environment variable | Default |
 |---|---|---|
-| `--port` | `SYRINX_PORT` | `7405` |
+| `--port` | `SYRINX_PORT` | `7400` |
 | `--bind` | | `127.0.0.1` |
-| `--gitlexd` | `SYRINX_GITLEXD` | `http://127.0.0.1:7880` |
-| `--pand` | `SYRINX_PAND` | `http://127.0.0.1:7401` |
-| `--raveld` | `SYRINX_RAVELD` | `http://127.0.0.1:7881` |
-| `--horaed` | `SYRINX_HORAED` | `http://127.0.0.1:1220` |
-| `--punctumd` | `SYRINX_PUNCTUMD` | `http://127.0.0.1:7406` |
+| `--gitlexd` | `SYRINX_GITLEXD` | `http://127.0.0.1:7401` |
+| `--pand` | `SYRINX_PAND` | `http://127.0.0.1:7403` |
+| `--raveld` | `SYRINX_RAVELD` | `http://127.0.0.1:7402` |
+| `--horaed` | `SYRINX_HORAED` | `http://127.0.0.1:7405` |
+| `--punctumd` | `SYRINX_PUNCTUMD` | `http://127.0.0.1:7404` |
 | `--timeout` | | `30` seconds per question to one daemon |
 | `--identity-keys` | `SYRINX_IDENTITY_KEYS` | `~/.config/subtexture/identity/jwks.json`, or `~/.lex/identity/jwks.json` where that is still the one in use |
 
@@ -71,7 +71,7 @@ the first of these that gives it:
 Syrinx's own file, every line optional:
 
 ```toml
-port = 7405
+port = 7400
 bind = "127.0.0.1"
 timeout = 30                  # seconds to wait for one daemon
 graphs_from = ["all"]
@@ -79,19 +79,19 @@ ontologies = "/path/to/ontology"  # else the copies built into Syrinx
 identity_keys = "/path/to/jwks.json"
 
 [daemons]                     # a whole address, for a daemon somewhere else
-pan = "http://127.0.0.1:7401"
+pan = "http://127.0.0.1:7403"
 ```
 
 The shared file's ports, by app name:
 
 ```toml
 [ports]
-syrinx = 7405
-gitlex = 7880                 # git-lex is read as the same
-pan = 7401
-ravel = 7881
-horae = 1220
-punctum = 7406
+syrinx = 7400
+gitlex = 7401                 # git-lex is read as the same
+pan = 7403
+ravel = 7402
+horae = 7405
+punctum = 7404
 ```
 
 A setting Syrinx does not know stops it at start with the file and the line,
@@ -143,7 +143,7 @@ A squaddie proves who it is with the token git-lex gives it, sent in the
 standard header:
 
 ```bash
-curl -H "Authorization: Bearer $(git lex identity token)" localhost:7405/whoami
+curl -H "Authorization: Bearer $(git lex identity token)" localhost:7400/whoami
 ```
 
 The token is a JSON Web Token the squaddie signs with its own Ed25519 key.
@@ -166,7 +166,7 @@ key, and the person or squaddie it acts for signs a grant for it:
 
 ```bash
 git lex identity grant subtexture-ui --scope "syrinx:read pan:read"   # run by the one it acts for
-curl -H "Authorization: Bearer $(git lex identity token --service subtexture-ui)" localhost:7405/whoami
+curl -H "Authorization: Bearer $(git lex identity token --service subtexture-ui)" localhost:7400/whoami
 ```
 
 Syrinx checks the grant against the grantor's listed key, checks that the
@@ -222,7 +222,7 @@ pand serves an image's bytes by its bare id, from any store, and Syrinx
 passes the same path on:
 
 ```sh
-curl -o k7m2p9q4.png http://127.0.0.1:7405/pan/media/k7m2p9q4
+curl -o k7m2p9q4.png http://127.0.0.1:7400/pan/media/k7m2p9q4
 ```
 
 `syrinx guide`, under QUERYING PAN, goes from an image's id to its facts,
@@ -238,7 +238,7 @@ own port. The shape is the same across the stack:
 ```
 
 `{app}` is `git-lex`, `pan`, `ravel`, `horae` or `punctum`. `{squad}` and `{name}` are the
-names on record. So a client needs one port, 7405, and can still go straight
+names on record. So a client needs one port, 7400, and can still go straight
 to a daemon with the same path.
 
 | Method | Route | What it does |
@@ -260,7 +260,7 @@ passed on. Send it to the daemon's own port.
 ### One query to one store
 
 ```bash
-curl -X POST localhost:7405/ravel/0rchard/juniper7/sparql \
+curl -X POST localhost:7400/ravel/0rchard/juniper7/sparql \
   -H 'content-type: application/sparql-query' \
   --data 'SELECT (COUNT(*) AS ?n) WHERE { ?s ?p ?o }'
 ```
@@ -269,7 +269,7 @@ curl -X POST localhost:7405/ravel/0rchard/juniper7/sparql \
 { "head": { "vars": ["n"] }, "results": { "bindings": [ ... ] } }
 ```
 
-The same request on raveld's own port (7881) gives the same answer. Each app
+The same request on raveld's own port (7402) gives the same answer. Each app
 keeps its facts under its own names, so a query written for one app will not
 always run unchanged on another; the shared `subtexture:` names do.
 
@@ -310,7 +310,7 @@ SELECT ?image ?turn WHERE {
 ```
 
 ```bash
-curl -X POST localhost:7405/syrinx/0rchard/wr3n/sparql \
+curl -X POST localhost:7400/syrinx/0rchard/wr3n/sparql \
   -H 'content-type: application/sparql-query' --data-binary @query.rq
 ```
 

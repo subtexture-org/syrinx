@@ -152,8 +152,8 @@ One image, from its id to its file:
 
   3. Its file: pand serves the bytes by the bare id, from any store, and
      Syrinx passes the same path on:
-       curl -o k7m2p9q4.png http://127.0.0.1:7405/pan/media/k7m2p9q4
-     (or http://127.0.0.1:7401/pan/media/k7m2p9q4 from pand itself). No
+       curl -o k7m2p9q4.png http://127.0.0.1:7400/pan/media/k7m2p9q4
+     (or http://127.0.0.1:7403/pan/media/k7m2p9q4 from pand itself). No
      query and no path on disk is needed.
 
 
