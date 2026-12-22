@@ -222,7 +222,8 @@ pand serves an image's bytes by its bare id, from any store, and Syrinx
 passes the same path on:
 
 ```sh
-curl -o k7m2p9q4.png http://127.0.0.1:7400/pan/media/k7m2p9q4
+curl -o k7m2p9q4.png -H "Authorization: Bearer $(git lex identity token)" \
+  http://127.0.0.1:7400/pan/media/k7m2p9q4
 ```
 
 `syrinx guide`, under QUERYING PAN, goes from an image's id to its facts,
@@ -261,6 +262,7 @@ passed on. Send it to the daemon's own port.
 
 ```bash
 curl -X POST localhost:7400/ravel/0rchard/juniper7/sparql \
+  -H "Authorization: Bearer $(git lex identity token)" \
   -H 'content-type: application/sparql-query' \
   --data 'SELECT (COUNT(*) AS ?n) WHERE { ?s ?p ?o }'
 ```
@@ -311,6 +313,7 @@ SELECT ?image ?turn WHERE {
 
 ```bash
 curl -X POST localhost:7400/syrinx/0rchard/wr3n/sparql \
+  -H "Authorization: Bearer $(git lex identity token)" \
   -H 'content-type: application/sparql-query' --data-binary @query.rq
 ```
 
